@@ -17,7 +17,7 @@ import os
 from typing import Any, Callable, Dict, Optional
 
 APP_ID = "MeublesCinqEtoiles.SAV"
-APP_VERSION = "1.3.0"
+APP_VERSION = "0.1.0-alpha.1"
 DEFAULT_UPDATE_REPO_URL = "https://github.com/hentatikais/SAV"
 
 logger = logging.getLogger("sav.updater")
@@ -73,7 +73,7 @@ def _make_update_manager(source_url: str, access_token: Optional[str] = None) ->
         raise ValueError("URL de mise à jour non configurée (dépôt GitHub ou serveur HTTP).")
     if "github.com" in url.lower():
         tok = (access_token or os.environ.get("SAV_GITHUB_TOKEN", "")).strip() or None
-        source = velopack.GithubSource(url, access_token=tok, prerelease=False)
+        source = velopack.GithubSource(url, access_token=tok, prerelease=True)
     else:
         source = velopack.HttpSource(url)
     return velopack.UpdateManager(source)
