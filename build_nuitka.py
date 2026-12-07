@@ -119,6 +119,7 @@ def build_desktop_cmd(
             "--include-module=migrate_to_turso",
             "--include-module=app_updater",
             "--include-module=windows_notifications",
+            "--include-module=ui.tray_alert_agent",
             "--include-package=velopack",
             "--include-module=arabic_reshaper",
             "--include-module=bidi.algorithm",

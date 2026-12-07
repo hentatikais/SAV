@@ -1261,12 +1261,16 @@ def main() -> int:
     init_velopack_bootstrap()
     _apply_cli_workdir(sys.argv[1:])
 
-    # Mode agent silencieux d'alertes pour postes réseau (aucune fenêtre Qt)
+    # Mode agent d'alertes pour postes réseau (icône System Tray interactive avec actions rapides & impression)
     if "--agent-alertes" in sys.argv[1:]:
         setup_logging("sav_alert_agent")
-        from windows_notifications import run_client_alert_agent
+        if "--headless" in sys.argv[1:]:
+            from windows_notifications import run_client_alert_agent
 
-        return run_client_alert_agent()
+            return run_client_alert_agent()
+        from ui.tray_alert_agent import run_tray_alert_agent
+
+        return run_tray_alert_agent()
 
     log_path = setup_logging("sav_desktop")
     logger = logging.getLogger("sav.desktop")

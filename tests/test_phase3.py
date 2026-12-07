@@ -2568,6 +2568,101 @@ def test_agent_alertes_reseau_sans_ui_et_commande_velopack(sav_db_path: Path, tm
     assert str(tmp_path.resolve()) in cmd
 
 
+def test_tray_agent_actions_rapides_completes_et_impression_pdf(sav_db_path: Path, tmp_path: Path) -> None:
+    """
+    Vérifie toutes les actions rapides de l'agent System Tray (BON_RETOUR_EMIS -> RECU_USINE ->
+    EN_REPARATION -> REPARE -> CLOTURE_LIVRE) avec génération PDF optionnelle et affichage popup.
+    """
+    from PySide6.QtWidgets import QApplication
+
+    from ui.tray_alert_agent import (
+        TrayAlertPopupDialog,
+        execute_quick_alert_action,
+        get_quick_action_spec,
+    )
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    # 1. Couverture de tous les statuts d'alerte
+    assert get_quick_action_spec("BON_RETOUR_EMIS").target_status == StatutDossier.RECU_USINE
+    assert get_quick_action_spec("ENLEVEMENT_PLANIFIE").target_status == StatutDossier.RECU_USINE
+    assert get_quick_action_spec("PRISE_EN_CHARGE").target_status == StatutDossier.BON_RETOUR_EMIS
+    assert get_quick_action_spec("RECU_USINE").target_status == StatutDossier.EN_DIAGNOSTIC
+    assert get_quick_action_spec("EN_DIAGNOSTIC").target_status == StatutDossier.EN_REPARATION
+    assert get_quick_action_spec("EN_REPARATION").target_status == StatutDossier.REPARE
+    assert get_quick_action_spec("REPARE").target_status == StatutDossier.CLOTURE_LIVRE
+    assert get_quick_action_spec("RDV_VISITE_PLANIFIE").kind == "dialog_rdv"
+    assert get_quick_action_spec("ATTENTE_ACCORD_DEVIS").kind == "dialog_devis"
+
+    # 2. Exécution bout-en-bout avec RBAC + génération PDF
+    db = SAVDatabase(sav_db_path)
+    resp = db.creer_utilisateur(
+        SAVUtilisateur(login="resp_tray", nom_complet="Resp Tray", role=RoleUtilisateur.RESPONSABLE_SAV),
+        "secret123",
+    )
+    rec = db.creer_reclamation(
+        SAVReclamation(
+            numero_dossier="",
+            source_origine=SourceOrigine.BC_ERP,
+            mode_intervention=ModeIntervention.RETOUR_USINE,
+            client=SAVClient(est_externe=False, code_client_erp="CLI-TRAY", nom_raison_sociale="Client Tray Action", telephone="22990011"),
+            lignes=[
+                SAVReclamationLigne(
+                    type_ligne=TypeLigne.ARTICLE_ERP,
+                    code_article_erp="ART-TRAY-1",
+                    designation="Canapé 3 places",
+                    type_garantie_calcule=TypeGarantie.SOUS_GARANTIE,
+                    type_garantie_retenu=TypeGarantie.SOUS_GARANTIE,
+                )
+            ],
+        ),
+        utilisateur="accueil",
+    )
+    assert rec.id_reclamation is not None
+    rec_id = rec.id_reclamation
+    db.changer_statut(rec_id, StatutDossier.BON_RETOUR_EMIS, "accueil", RoleUtilisateur.ACCUEIL, rec.row_version)
+    db.creer_document(
+        SAVDocument(
+            id_reclamation=rec_id,
+            type_document=TypeDocument.BON_RETOUR,
+            numero_document="",
+            date_retour_previsionnelle=date.today() - timedelta(days=3),
+        ),
+        utilisateur="accueil",
+    )
+
+    # Popup affiche l'alerte active avec ses boutons d'actions rapides
+    popup = TrayAlertPopupDialog(lambda: db, lambda: None)
+    popup.refresh_alertes()
+    assert popup.tbl.rowCount() == 1
+    assert popup.chk_print_after.isChecked() is True
+    popup.deleteLater()
+
+    # Action rapide 1 : BON_RETOUR_EMIS -> RECU_USINE + PDF BR-
+    pdf_dir = tmp_path / "pdfs"
+    r1 = execute_quick_alert_action(db, rec_id, resp, generate_pdf=True, output_dir=pdf_dir)
+    assert r1["executed"] is True
+    assert r1["new_status"] == StatutDossier.RECU_USINE.value
+    assert r1["pdf_path"] is not None and Path(r1["pdf_path"]).exists()
+
+    # Action rapide 2 : RECU_USINE -> EN_DIAGNOSTIC -> EN_REPARATION
+    r2 = execute_quick_alert_action(db, rec_id, resp, generate_pdf=False, output_dir=pdf_dir)
+    assert r2["new_status"] == StatutDossier.EN_DIAGNOSTIC.value
+    r2b = execute_quick_alert_action(db, rec_id, resp, generate_pdf=False, output_dir=pdf_dir)
+    assert r2b["new_status"] == StatutDossier.EN_REPARATION.value
+
+    # Action rapide 3 : EN_REPARATION -> REPARE
+    r3 = execute_quick_alert_action(db, rec_id, resp, generate_pdf=False, output_dir=pdf_dir)
+    assert r3["new_status"] == StatutDossier.REPARE.value
+
+    # Action rapide 4 : REPARE -> CLOTURE_LIVRE + PDF BL-SAV-
+    r4 = execute_quick_alert_action(db, rec_id, resp, generate_pdf=True, output_dir=pdf_dir)
+    assert r4["new_status"] == StatutDossier.CLOTURE_LIVRE.value
+    assert r4["pdf_path"] is not None and Path(r4["pdf_path"]).exists()
+    assert "BL-SAV-" in Path(r4["pdf_path"]).name
+
+
 
 
 
