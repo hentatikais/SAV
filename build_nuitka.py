@@ -194,9 +194,10 @@ def build_mobile_cmd(
             "--include-module=uvicorn.lifespan.on",
             "--include-module=uvicorn.lifespan.off",
             "--include-module=python_multipart",
-            # Modules i18n, backend Turso Cloud, notifications Windows serveur et Arabe RTL
+            # Modules i18n, backend Turso Cloud, Service Windows natif, notifications serveur et Arabe RTL
             "--include-module=i18n",
             "--include-module=db_backend",
+            "--include-module=win_service",
             "--include-module=windows_notifications",
             "--include-module=arabic_reshaper",
             "--include-module=bidi.algorithm",

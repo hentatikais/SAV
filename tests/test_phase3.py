@@ -2663,6 +2663,32 @@ def test_tray_agent_actions_rapides_completes_et_impression_pdf(sav_db_path: Pat
     assert "BL-SAV-" in Path(r4["pdf_path"]).name
 
 
+def test_windows_service_wrapper_binpath_et_constants(tmp_path: Path) -> None:
+    """Vérifie le wrapper Service Windows natif (ctypes SCM) et le binPath généré."""
+    import ctypes
+
+    from win_service import (
+        SERVICE_NAME,
+        SERVICE_RUNNING,
+        SERVICE_STATUS,
+        SERVICE_STOPPED,
+        build_service_binpath,
+    )
+
+    assert SERVICE_NAME == "SAV_Serveur_Mobile_MCE"
+    assert SERVICE_RUNNING == 4 and SERVICE_STOPPED == 1
+    assert ctypes.sizeof(SERVICE_STATUS) == 28  # 7 x DWORD (4 octets)
+
+    fake_exe = tmp_path / "mobile" / "SAV_Serveur_Mobile.exe"
+    fake_exe.parent.mkdir(parents=True)
+    fake_exe.write_bytes(b"")
+    bp = build_service_binpath(fake_exe, tmp_path)
+    assert "--service" in bp
+    assert "--workdir" in bp
+    assert str(fake_exe.resolve()) in bp
+    assert str(tmp_path.resolve()) in bp
+
+
 
 
 

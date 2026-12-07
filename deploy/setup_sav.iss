@@ -49,7 +49,7 @@ Name: "server"; Description: "Serveur Web Mobile, Base Distante Hrana v2 & Dict�
 
 [Tasks]
 Name: "desktopicon"; Description: "Créer un raccourci sur le Bureau"; GroupDescription: "Raccourcis :"
-Name: "autostartmobile"; Description: "Démarrer automatiquement le Serveur Web Mobile / DB (127.0.0.1:8000) à l'ouverture de session"; GroupDescription: "Serveur Web Techniciens :"; Components: server
+Name: "autostartmobile"; Description: "Installer et démarrer le Serveur Web Mobile / DB (127.0.0.1:8000) en Service Windows automatique"; GroupDescription: "Serveur Web Techniciens :"; Components: server
 Name: "autostartalerts"; Description: "Afficher les alertes SAV Windows en arrière-plan au démarrage (même app fermée — postes réseau)"; GroupDescription: "Notifications & Alertes :"; Components: desktop
 
 [Dirs]
@@ -108,10 +108,15 @@ Filename: "{tmp}\tailscale-setup-latest.exe"; Parameters: "/quiet"; StatusMsg: "
 #if FileExists(VelopackSetupPath)
 Filename: "{tmp}\MeublesCinqEtoiles.SAV-win-Setup.exe"; Parameters: "--silent"; StatusMsg: "Installation de SAV Desktop avec mises à jour automatiques Velopack..."; Flags: waituntilterminated runasoriginaluser; Components: desktop
 #endif
+; 1c. Installer et démarrer le Serveur Mobile / DB en Service Windows natif (auto au boot, même sans session)
+Filename: "{app}\{#MyMobileExe}"; Parameters: "--install-service --workdir ""{app}"""; StatusMsg: "Installation du Service Windows SAV_Serveur_Mobile_MCE..."; Flags: waituntilterminated runhidden; Components: server; Tasks: autostartmobile
 ; 2. Configuration post-installation (DPAPI CurrentUser -> runasoriginaluser obligatoire !)
 Filename: "powershell.exe"; Parameters: "{code:GetConfigScriptParams}"; WorkingDir: "{app}"; StatusMsg: "Configuration de Polysoft (DPAPI), du serveur mobile, des alertes et de Tailscale..."; Flags: waituntilterminated runasoriginaluser
 ; 3. Proposer le lancement immédiat du Module SAV
 Filename: "{app}\Lancer_SAV_Production.bat"; Description: "Lancer {#MyAppShortName} maintenant"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
+[UninstallRun]
+Filename: "{app}\{#MyMobileExe}"; Parameters: "--uninstall-service"; Flags: waituntilterminated runhidden; RunOnceId: "RemoveSavMobileService"
 
 [Code]
 var

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Configuration post-installation du serveur SAV (MEUBLES CINQ ETOILES) :
       1. Génération de erp_config.json avec mot de passe SQL chiffré DPAPI (CurrentUser)
@@ -121,23 +121,33 @@ if ((Test-Path $TargetCfg) -and (-not $HasNewSecret)) {
     Write-Warning "erp_config.example.json introuvable dans $InstallDir"
 }
 
-# 3. Démarrage automatique du serveur mobile (127.0.0.1:8000) à l'ouverture de session
+# 3. Démarrage automatique du serveur mobile (127.0.0.1:8000) : privilégie le Service Windows natif
 if ($AutoStartMobile) {
-    $MobileExe = Join-Path $InstallDir "mobile\mobile_api.dist\SAV_Serveur_Mobile.exe"
-    if (-not (Test-Path $MobileExe)) {
-        $MobileExe = Join-Path $InstallDir "mobile\SAV_Serveur_Mobile.exe"
-    }
-    if (Test-Path $MobileExe) {
-        try {
-            $TaskName = "SAV_Serveur_Mobile_MCE"
-            $Action = New-ScheduledTaskAction -Execute $MobileExe -WorkingDirectory $InstallDir
-            $Trigger = New-ScheduledTaskTrigger -AtLogOn
-            $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0
-            Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -Force | Out-Null
-            Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-            Write-Host "[OK] Tâche automatique '$TaskName' créée et démarrée (127.0.0.1:8000)." -ForegroundColor Green
-        } catch {
-            Write-Warning "Impossible de créer la tâche planifiée automatique : $_"
+    $Svc = Get-Service -Name "SAV_Serveur_Mobile_MCE" -ErrorAction SilentlyContinue
+    if ($Svc) {
+        # Supprimer l'ancienne tâche planifiée redondante si présente
+        Unregister-ScheduledTask -TaskName "SAV_Serveur_Mobile_MCE" -Confirm:$false -ErrorAction SilentlyContinue
+        if ($Svc.Status -ne "Running") {
+            Start-Service -Name "SAV_Serveur_Mobile_MCE" -ErrorAction SilentlyContinue
+        }
+        Write-Host "[OK] Service Windows 'SAV_Serveur_Mobile_MCE' actif (démarrage automatique au boot)." -ForegroundColor Green
+    } else {
+        $MobileExe = Join-Path $InstallDir "mobile\mobile_api.dist\SAV_Serveur_Mobile.exe"
+        if (-not (Test-Path $MobileExe)) {
+            $MobileExe = Join-Path $InstallDir "mobile\SAV_Serveur_Mobile.exe"
+        }
+        if (Test-Path $MobileExe) {
+            try {
+                $TaskName = "SAV_Serveur_Mobile_MCE"
+                $Action = New-ScheduledTaskAction -Execute $MobileExe -WorkingDirectory $InstallDir
+                $Trigger = New-ScheduledTaskTrigger -AtLogOn
+                $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0
+                Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -Force | Out-Null
+                Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+                Write-Host "[OK] Tâche automatique '$TaskName' créée et démarrée (127.0.0.1:8000)." -ForegroundColor Green
+            } catch {
+                Write-Warning "Impossible de créer la tâche planifiée automatique : $_"
+            }
         }
     }
 }

@@ -2025,7 +2025,24 @@ def create_mobile_app(
     return starlette_app
 
 
-app = create_mobile_app(enable_windows_notifications=True, enable_stt_preload=True)
+def _apply_cli_workdir(argv: List[str]) -> Optional[Path]:
+    """Applique `--workdir <dossier>` avant l'initialisation DB (essentiel en mode Service Windows)."""
+    for idx, arg in enumerate(argv):
+        if arg == "--workdir" and idx + 1 < len(argv):
+            cand = Path(argv[idx + 1]).expanduser()
+            if cand.is_dir():
+                resolved = cand.resolve()
+                os.chdir(resolved)
+                return resolved
+            return None
+        if arg.startswith("--workdir="):
+            cand = Path(arg.split("=", 1)[1]).expanduser()
+            if cand.is_dir():
+                resolved = cand.resolve()
+                os.chdir(resolved)
+                return resolved
+            return None
+    return None
 
 
 def _disable_windows_console_quick_edit() -> None:
@@ -2053,21 +2070,70 @@ def _disable_windows_console_quick_edit() -> None:
         pass
 
 
+if __name__ != "__main__":
+    app = create_mobile_app(enable_windows_notifications=True, enable_stt_preload=True)
+
+
 if __name__ == "__main__":  # pragma: no cover
     import sys
+
+    cli_args = sys.argv[1:]
+    _apply_cli_workdir(cli_args)
+
+    # Commandes d'administration du Service Windows (`--install-service` / `--uninstall-service`)
+    if "--install-service" in cli_args:
+        from win_service import install_windows_service
+
+        ok, msg = install_windows_service(Path(sys.executable), Path.cwd(), start_now=True)
+        print(msg)
+        raise SystemExit(0 if ok else 1)
+
+    if "--uninstall-service" in cli_args:
+        from win_service import uninstall_windows_service
+
+        ok, msg = uninstall_windows_service()
+        print(msg)
+        raise SystemExit(0 if ok else 1)
+
     import uvicorn
 
-    has_console = sys.stdout is not None and sys.stderr is not None
+    is_service_mode = "--service" in cli_args
+    if is_service_mode:
+        # En mode Service Windows (Session 0 / LocalSystem), utilise sa propre clé JWT DPAPI
+        os.environ.setdefault("SAV_JWT_SECRET_FILE", "data/jwt_secret_service.dpapi")
+
+    has_console = (not is_service_mode) and sys.stdout is not None and sys.stderr is not None
     if not has_console:
         _devnull = open(os.devnull, "w", encoding="utf-8")
-        if sys.stdout is None:
+        if sys.stdout is None or is_service_mode:
             sys.stdout = _devnull
-        if sys.stderr is None:
+        if sys.stderr is None or is_service_mode:
             sys.stderr = _devnull
     else:
         _disable_windows_console_quick_edit()
 
     setup_logging("sav_server", attach_console=has_console, capture_uvicorn=True)
+    app = create_mobile_app(
+        enable_windows_notifications=(not is_service_mode),
+        enable_stt_preload=True,
+    )
+
+    if is_service_mode:
+        from win_service import run_as_windows_service
+
+        uv_config = uvicorn.Config(app, host=BIND_HOST, port=BIND_PORT, log_config=None)
+        uv_server = uvicorn.Server(uv_config)
+        # En Service Windows, l'arrêt est piloté par le SCM (pas par SIGINT/SIGTERM console)
+        uv_server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
+
+        def _start_srv() -> None:
+            uv_server.run()
+
+        def _stop_srv() -> None:
+            uv_server.should_exit = True
+
+        raise SystemExit(run_as_windows_service(_start_srv, _stop_srv))
+
     # Hard Constraint #9 : écoute STRICTEMENT locale (exposée uniquement via `tailscale serve --bg 8000`)
     # log_config=None évite le crash `NoneType.isatty()` d'Uvicorn lorsque compilé sans console (--windows-console-mode=disable)
     uvicorn.run(app, host=BIND_HOST, port=BIND_PORT, log_config=None)
