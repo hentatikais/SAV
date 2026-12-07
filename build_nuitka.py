@@ -65,6 +65,7 @@ def _common_nuitka_args(
     output_dir: Path,
     description: str,
     output_name: str,
+    show_scons: bool = False,
 ) -> List[str]:
     args = [
         sys.executable,
@@ -82,6 +83,8 @@ def _common_nuitka_args(
         f"--file-description={description}",
         "--remove-output",
     ]
+    if show_scons:
+        args.extend(["--show-progress", "--show-scons"])
     if compiler == "mingw64":
         args.append("--mingw64")
     elif compiler == "msvc":
@@ -96,6 +99,7 @@ def build_desktop_cmd(
     jobs: int,
     compiler: Optional[str],
     icon: Optional[Path],
+    show_scons: bool = False,
 ) -> List[str]:
     """Construit la commande Nuitka pour l'application Desktop PySide6 (`SAV_Desktop.exe`)."""
     cmd = _common_nuitka_args(
@@ -106,6 +110,7 @@ def build_desktop_cmd(
         output_dir=DIST_DIR / "desktop",
         description="Module SAV Desktop (MEUBLES CINQ ETOILES)",
         output_name="SAV_Desktop.exe",
+        show_scons=show_scons,
     )
     cmd.extend(
         [
@@ -162,6 +167,7 @@ def build_mobile_cmd(
     jobs: int,
     compiler: Optional[str],
     icon: Optional[Path],
+    show_scons: bool = False,
 ) -> List[str]:
     """Construit la commande Nuitka pour l'API Mobile Terrain (`SAV_Serveur_Mobile.exe`)."""
     cmd = _common_nuitka_args(
@@ -172,6 +178,7 @@ def build_mobile_cmd(
         output_dir=DIST_DIR / "mobile",
         description="Module SAV Serveur Mobile PWA (127.0.0.1:8000)",
         output_name="SAV_Serveur_Mobile.exe",
+        show_scons=show_scons,
     )
     cmd.extend(
         [
@@ -491,6 +498,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Télécharge l'installeur officiel Tailscale pour l'embarquer hors-ligne dans le Setup.",
     )
     parser.add_argument(
+        "--show-scons",
+        action="store_true",
+        help="Affiche la progression Nuitka et les détails de compilation SCons/MSVC.",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Affiche les commandes sans lancer la compilation.",
@@ -515,14 +527,14 @@ def main(argv: Optional[List[str]] = None) -> None:
     if not skip_compile:
         if args.target in ("all", "desktop"):
             _run_cmd(
-                build_desktop_cmd(args.mode, args.jobs, compiler, args.icon),
+                build_desktop_cmd(args.mode, args.jobs, compiler, args.icon, show_scons=args.show_scons),
                 label="Application Desktop (SAV_Desktop.exe)",
                 dry_run=args.dry_run,
             )
 
         if args.target in ("all", "mobile"):
             _run_cmd(
-                build_mobile_cmd(args.mode, args.jobs, compiler, args.icon),
+                build_mobile_cmd(args.mode, args.jobs, compiler, args.icon, show_scons=args.show_scons),
                 label="Serveur Mobile PWA (SAV_Serveur_Mobile.exe)",
                 dry_run=args.dry_run,
             )

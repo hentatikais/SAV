@@ -51,6 +51,15 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
+      - name: Restore / Save Nuitka C cache (clcache)
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\Nuitka\Nuitka\Cache
+          key: nuitka-win-py312-${{ hashFiles('requirements.txt') }}-${{ github.sha }}
+          restore-keys: |
+            nuitka-win-py312-${{ hashFiles('requirements.txt') }}-
+            nuitka-win-py312-
+
       - name: Install Python dependencies & Nuitka
         shell: pwsh
         run: |
@@ -79,7 +88,7 @@ jobs:
         env:
           SAV_RELEASE_VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          python build_nuitka.py --compiler msvc --velopack --installer
+          python build_nuitka.py --compiler msvc --show-scons --velopack --installer
 
       - name: Publish GitHub Release (Velopack + Inno Setup)
         uses: softprops/action-gh-release@v2
