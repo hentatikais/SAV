@@ -40,7 +40,7 @@ TAILSCALE_DOWNLOAD_URL = "https://pkgs.tailscale.com/stable/tailscale-setup-late
 COMPANY_NAME = "MEUBLES CINQ ETOILES"
 PRODUCT_NAME = "Module SAV"
 VELOPACK_APP_ID = "MeublesCinqEtoiles.SAV"
-INSTALLER_VERSION = "1.3.0"
+INSTALLER_VERSION = os.environ.get("SAV_RELEASE_VERSION", "").strip().lstrip("v") or "1.3.0"
 APP_VERSION = f"{INSTALLER_VERSION}.0"
 DEFAULT_ICON = ROOT_DIR / "assets" / "sav_icon.ico"
 
