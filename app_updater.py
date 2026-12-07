@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, Optional
 
 APP_ID = "MeublesCinqEtoiles.SAV"
 APP_VERSION = "1.3.0"
+DEFAULT_UPDATE_REPO_URL = "https://github.com/hentatikais/SAV"
 
 logger = logging.getLogger("sav.updater")
 
@@ -36,7 +37,7 @@ def get_update_source_url() -> str:
             return url.strip()
     except Exception:
         pass
-    return ""
+    return DEFAULT_UPDATE_REPO_URL
 
 
 def init_velopack_bootstrap() -> None:
