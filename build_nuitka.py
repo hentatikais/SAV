@@ -326,7 +326,7 @@ def _prepare_dist_helpers(mode: str, target: str) -> None:
         )
 
     launcher = DIST_DIR / "Lancer_SAV_Production.bat"
-    launcher.write_text("\r\n".join(bat_lines) + "\r\n", encoding="utf-8")
+    launcher.write_text("\n".join(bat_lines) + "\n", encoding="utf-8", newline="\r\n")
     print(f"\n[OK] Lanceur de production généré : {launcher}")
 
 

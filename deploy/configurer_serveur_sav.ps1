@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Configuration post-installation du serveur SAV (MEUBLES CINQ ETOILES) :
       1. Génération de erp_config.json avec mot de passe SQL chiffré DPAPI (CurrentUser)
@@ -63,11 +63,14 @@ if (-not (Test-Path $JwtSecretFile)) {
     Write-Host "[OK] Clé JWT persistante générée et chiffrée DPAPI : $JwtSecretFile" -ForegroundColor Green
 }
 
-# 2. Générer erp_config.json avec chiffrement DPAPI (compatible sav_security.dpapi_decrypt)
+# 2. Générer erp_config.json avec chiffrement DPAPI (préserve la config existante lors d'une mise à jour si aucun nouveau mot de passe n'est saisi)
 $ExampleCfg = Join-Path $InstallDir "erp_config.example.json"
 $TargetCfg = Join-Path $InstallDir "erp_config.json"
 
-if (Test-Path $ExampleCfg) {
+$HasNewSecret = ($null -ne $ErpSecret) -or (-not [string]::IsNullOrWhiteSpace($SecretInputFile) -and (Test-Path $SecretInputFile))
+if ((Test-Path $TargetCfg) -and (-not $HasNewSecret)) {
+    Write-Host "[OK] Configuration Polysoft existante conservée : $TargetCfg" -ForegroundColor Green
+} elseif (Test-Path $ExampleCfg) {
     $cfg = Get-Content -Path $ExampleCfg -Raw -Encoding UTF8 | ConvertFrom-Json
     $cfg.connection.server = $ErpServer
     $cfg.connection.database = $ErpDatabase

@@ -1269,18 +1269,65 @@ class SAVMainWindow(QMainWindow):
             self._handle_creation_dialog_outputs(dlg)
 
 
+def _velopack_workdir_marker() -> Optional[Path]:
+    """Chemin persistant (hors dossier `current/` écrasé par Velopack) mémorisant le dossier de données."""
+    local_app = os.environ.get("LOCALAPPDATA", "").strip()
+    if not local_app:
+        return None
+    return Path(local_app) / "MeublesCinqEtoiles.SAV" / "workdir.txt"
+
+
 def _apply_cli_workdir(argv: List[str]) -> None:
-    """Applique `--workdir <dossier>` si fourni (utile pour Velopack et l'agent d'alertes)."""
+    """
+    Applique `--workdir <dossier>` si fourni et le mémorise dans `%LOCALAPPDATA%\\MeublesCinqEtoiles.SAV\\workdir.txt`.
+    Si l'app est relancée sans `--workdir` (ex. redémarrage automatique après mise à jour Velopack),
+    restaure automatiquement le dossier de travail mémorisé pour ne jamais perdre `data/`, `erp_config.json` ni `db_config.json`.
+    """
+    explicit: Optional[Path] = None
     for idx, arg in enumerate(argv):
         if arg == "--workdir" and idx + 1 < len(argv):
-            cand = Path(argv[idx + 1]).expanduser()
-            if cand.is_dir():
-                os.chdir(cand)
-            return
+            explicit = Path(argv[idx + 1]).expanduser()
+            break
         if arg.startswith("--workdir="):
-            cand = Path(arg.split("=", 1)[1]).expanduser()
-            if cand.is_dir():
-                os.chdir(cand)
+            explicit = Path(arg.split("=", 1)[1]).expanduser()
+            break
+
+    marker = _velopack_workdir_marker()
+    if explicit is not None and explicit.is_dir():
+        resolved = explicit.resolve()
+        os.chdir(resolved)
+        if marker is not None:
+            try:
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text(str(resolved), encoding="utf-8")
+            except Exception:
+                pass
+        return
+
+    # Aucun --workdir explicite : si l'exécutable tourne dans un dossier Velopack (`...\current\`),
+    # restaurer automatiquement le workdir mémorisé (ou le dossier d'installation Inno Setup par défaut).
+    exe_path = Path(sys.executable).resolve()
+    in_velopack = (exe_path.parent.parent / "Update.exe").is_file() or (
+        exe_path.parent.name.lower() == "current" and "meublescinqetoiles.sav" in str(exe_path).lower()
+    )
+    if not in_velopack:
+        return
+
+    if marker is not None and marker.is_file():
+        try:
+            saved = Path(marker.read_text(encoding="utf-8").strip())
+            if saved.is_dir():
+                os.chdir(saved)
+                return
+        except Exception:
+            pass
+
+    for default_dir in (
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "MeublesCinqEtoiles" / "SAV",
+        Path(r"C:\SAV"),
+    ):
+        if (default_dir / "data").is_dir() or (default_dir / "db_config.json").is_file():
+            os.chdir(default_dir)
             return
 
 
