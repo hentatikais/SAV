@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#1E3A5F" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SAV Mobile" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>SAV Terrain — MEUBLES CINQ ETOILES</title>
+  <style>
+    :root { --bg:#0F172A; --card:#1E293B; --accent:#2563EB; --ok:#16A34A; --warn:#D97706; --danger:#DC2626; --cyan:#0284C7; --text:#F8FAFC; --muted:#94A3B8; }
+    * { box-sizing:border-box; font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); padding:12px; }
+    h1, h2, h3 { margin:0 0 10px 0; }
+    .hidden { display:none !important; }
+    .card { background:var(--card); border-radius:14px; padding:14px; margin-bottom:12px; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; width:100%; min-height:48px; border:none; border-radius:12px; font-size:15px; font-weight:700; color:#fff; background:var(--accent); cursor:pointer; margin:6px 0; text-decoration:none; }
+    .btn:disabled { opacity:0.45; cursor:not-allowed; }
+    .btn.ok { background:var(--ok); }
+    .btn.warn { background:var(--warn); }
+    .btn.danger { background:var(--danger); }
+    .btn.secondary { background:#334155; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; }
+    .row > * { flex:1; min-width:105px; }
+    input, textarea, select { width:100%; padding:12px; border-radius:10px; border:1px solid #475569; background:#0F172A; color:#fff; font-size:16px; margin-bottom:10px; }
+    label.field-label { display:block; font-size:13px; color:var(--muted); margin:4px 0 4px 2px; font-weight:600; }
+    .chip { padding:10px 14px; border-radius:999px; border:2px solid #475569; background:#0F172A; color:#E2E8F0; font-size:14px; font-weight:600; cursor:pointer; transition:all 0.15s ease; }
+    .chip.active { background:var(--cyan); border-color:#38BDF8; color:#fff; font-weight:700; }
+    .chip.active.chip-ok { background:var(--ok); border-color:#4ADE80; }
+    .chip.active.chip-blue { background:var(--accent); border-color:#60A5FA; }
+    .chip.active.chip-warn { background:var(--warn); border-color:#FBBF24; }
+    .chip.active.chip-danger { background:var(--danger); border-color:#F87171; }
+    .chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+    .badge { display:inline-block; padding:4px 8px; border-radius:8px; font-size:12px; font-weight:700; background:#334155; }
+    .badge.ok { background:#14532D; color:#BBF7D0; }
+    .badge.warn { background:#78350F; color:#FDE68A; }
+    .badge.danger { background:#7F1D1D; color:#FECACA; }
+    .badge.blue { background:#1E3A8A; color:#BFDBFE; }
+    canvas#sig-canvas, canvas#sig-mission-canvas { width:100%; height:180px; background:#FFFFFF; border-radius:12px; touch-action:none; }
+    .status-msg { padding:10px; border-radius:10px; background:#334155; margin:8px 0; font-size:14px; }
+    .status-msg.err { background:#7F1D1D; color:#FEE2E2; }
+    .status-msg.ok { background:#14532D; color:#DCFCE7; }
+    .status-msg.warn { background:#78350F; color:#FEF3C7; }
+    .offline-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-radius:12px; margin-bottom:10px; background:#78350F; color:#FEF3C7; font-size:13px; font-weight:700; }
+    .offline-bar.online-pending { background:#1E3A8A; color:#DBEAFE; }
+    .offline-bar button { min-height:36px; width:auto; padding:0 12px; margin:0; font-size:13px; }
+    .rg30-box { padding:10px 12px; border-radius:10px; margin:8px 0; font-size:14px; font-weight:600; }
+    .rg30-box.ok { background:#14532D; color:#DCFCE7; border:1px solid #22C55E; }
+    .rg30-box.blocked { background:#7F1D1D; color:#FEE2E2; border:1px solid #EF4444; }
+    .doc-links { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+    .doc-links button { min-height:38px; font-size:14px; width:auto; padding:0 12px; margin:0; }
+    .photo-grid { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+    .photo-thumb { width:92px; height:92px; object-fit:cover; border-radius:10px; border:2px solid #475569; background:#FFFFFF; cursor:pointer; }
+    video#qr-video { width:100%; max-height:280px; border-radius:12px; background:#000; object-fit:cover; margin-bottom:10px; }
+    html[dir="rtl"] body { direction:rtl; text-align:right; }
+  </style>
+</head>
+
+<body>
+  <!-- BANDEAU INSTALLATION PWA -->
+  <div id="pwa-install-bar" class="offline-bar online-pending hidden">
+    <span>📲 Installer SAV Mobile sur l'écran d'accueil</span>
+    <button id="btn-install-pwa" type="button" class="btn ok">Installer</button>
+  </div>
+
+  <!-- BANDEAU HORS-LIGNE & SYNCHRO INDEXEDDB -->
+  <div id="offline-banner" class="offline-bar hidden">
+    <span id="offline-banner-text">Mode hors-ligne</span>
+    <button id="btn-sync-now" type="button" class="btn ok">🔄 Synchroniser</button>
+  </div>
+
+  <!-- ÉCRAN CONNEXION -->
+  <section id="screen-login" class="card">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+      <h2>SAV Terrain</h2>
+      <button id="btn-lang-login" type="button" class="btn secondary btn-lang-toggle" style="width:auto; margin:0; padding:0 12px; min-height:36px;">عربي</button>
+    </div>
+    <p style="color:var(--muted)">Connexion sécurisée via Tailscale</p>
+    <form id="form-login">
+      <input id="login-user" type="text" placeholder="Identifiant technicien / chauffeur" autocomplete="username" required />
+      <input id="login-pass" type="password" placeholder="Mot de passe" autocomplete="current-password" required />
+      <button id="btn-login" type="submit" class="btn">Se connecter</button>
+    </form>
+    <div id="login-err" class="status-msg err hidden"></div>
+  </section>
+
+  <!-- ÉCRAN 1 : MES MISSIONS DU JOUR (VISITES, ENLÈVEMENTS, LIVRAISONS + SCAN QR) -->
+  <section id="screen-list" class="hidden">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+      <h2 style="flex:1; margin:0; font-size:20px; min-width:150px;">Mes missions SAV</h2>
+      <button id="btn-lang-list" type="button" class="btn secondary btn-lang-toggle" style="width:auto; margin:0; padding:0 12px; min-height:40px;">عربي</button>
+      <button id="btn-open-qr" type="button" class="btn" style="width:auto; margin:0; padding:0 14px; min-height:40px;">📷 QR</button>
+      <button id="btn-refresh" type="button" class="btn secondary" style="width:auto; margin:0; padding:0 14px; min-height:40px;">↻</button>
+      <button id="btn-logout" type="button" class="btn danger" style="width:auto; margin:0; padding:0 14px; min-height:40px;" title="Déconnexion">Quitter</button>
+    </div>
+    <div id="list-warning" class="status-msg warn hidden"></div>
+    <div id="mission-filters" class="chips">
+      <button type="button" class="chip active" data-filter="TOUTES">Toutes</button>
+      <button type="button" class="chip" data-filter="VISITE">🏠 Visites</button>
+      <button type="button" class="chip" data-filter="ENLEVEMENT">🚚 Enlèvements</button>
+      <button type="button" class="chip" data-filter="LIVRAISON">📦 Livraisons</button>
+      <button type="button" class="chip" data-filter="HISTORIQUE">📜 Historique</button>
+    </div>
+    <div id="visites-container"></div>
+  </section>
+
+  <!-- ÉCRAN SCAN QR & POINTAGE ATELIER -->
+  <section id="screen-qr" class="hidden">
+    <button id="btn-qr-back" class="btn secondary" style="min-height:40px;">← Retour aux missions</button>
+    <div class="card">
+      <h3>📷 Scanner une étiquette QR SAV</h3>
+      <video id="qr-video" autoplay playsinline muted class="hidden"></video>
+      <div id="qr-cam-status" class="status-msg hidden"></div>
+      <div class="row">
+        <button id="btn-qr-start" type="button" class="btn">📷 Activer la caméra</button>
+        <button id="btn-qr-stop" type="button" class="btn secondary hidden">⏹ Arrêter caméra</button>
+      </div>
+      <label class="field-label" for="txt-qr-manual">Ou saisir / scanner par douchette le n° de dossier :</label>
+      <div class="row">
+        <input id="txt-qr-manual" type="text" placeholder="Ex: SAV-2026-0001" style="flex:2; margin-bottom:0;" />
+        <button id="btn-qr-lookup" type="button" class="btn ok" style="flex:1; margin:0;">Ouvrir</button>
+      </div>
+    </div>
+    <div id="qr-atelier-card" class="card hidden">
+      <div id="qr-atelier-header"></div>
+      <div id="qr-atelier-actions" style="margin-top:10px;"></div>
+      <div id="qr-atelier-status" class="status-msg hidden"></div>
+    </div>
+  </section>
+
+  <!-- ÉCRAN 2 : CONSTAT VISITE, AUDIO LOCAL & PHOTOS -->
+  <section id="screen-constat" class="hidden">
+    <button id="btn-back-list" class="btn secondary" style="min-height:40px;">← Retour aux missions</button>
+    <div id="detail-header" class="card"></div>
+    <div id="detail-finance-box" class="rg30-box hidden"></div>
+
+    <div class="card">
+      <h3>1. Constats rapides (1 clic) *</h3>
+      <p style="color:var(--muted); font-size:13px; margin:0 0 8px 0;">
+        Sélectionnez l'issue constatée : Réglage sur place (→ clôture BL-SAV-), Pièce à commander (→ nouvelle visite), Dommage client / hors garantie (→ Devis) ou Retour atelier (→ BR- / BE-).
+      </p>
+      <div id="constats-chips" class="chips"></div>
+      <label class="field-label" for="dt-passage-reel">Date / heure réelle de passage du technicien :</label>
+      <input id="dt-passage-reel" type="datetime-local" />
+    </div>
+
+    <div class="card">
+      <h3>2. Compte-rendu vocal (100 % local)</h3>
+      <button id="btn-record" class="btn warn">🎙 Maintenir / Cliquer pour dicter</button>
+      <div id="stt-status" class="status-msg hidden"></div>
+      <textarea id="txt-cr" rows="3" placeholder="La transcription automatique apparaîtra ici..."></textarea>
+    </div>
+
+    <div class="card">
+      <h3>3. Photos terrain</h3>
+      <div class="row">
+        <label class="btn secondary">📷 Photo défaut<input id="input-photo-defaut" type="file" accept="image/*"
+            capture="environment" class="hidden" /></label>
+        <label class="btn secondary">📷 Photo après<input id="input-photo-apres" type="file" accept="image/*"
+            capture="environment" class="hidden" /></label>
+      </div>
+      <div id="photo-status" class="status-msg hidden"></div>
+      <div id="photos-gallery" class="photo-grid"></div>
+    </div>
+
+    <div id="constat-err" class="status-msg err hidden"></div>
+    <button id="btn-goto-sortie" class="btn ok">Continuer vers Sortie & Signature →</button>
+  </section>
+
+  <!-- ÉCRAN 3 : SORTIE VISITE EN 2 CLICS & SIGNATURE -->
+  <section id="screen-sortie" class="hidden">
+    <button id="btn-back-constat" class="btn secondary" style="min-height:40px;">← Retour au constat</button>
+
+    <div id="sortie-summary" class="card" style="font-size:14px;"></div>
+
+    <div class="card">
+      <h3>Signature tactile du client</h3>
+      <canvas id="sig-canvas" width="600" height="220"></canvas>
+      <button id="btn-clear-sig" class="btn secondary" style="min-height:38px;">Effacer la signature</button>
+    </div>
+
+    <!-- ISSUE 1 : Réglage effectué sur place -> Clôture + BL-SAV- -->
+    <div id="card-issue-repare" class="card hidden">
+      <h3>✅ Réglage effectué sur place</h3>
+      <p style="color:var(--muted); font-size:13px; margin:0 0 8px 0;">
+        Clôture directe du dossier (CLOTURE_LIVRE) et édition du Bon de Livraison de Réparation (BL-SAV-).
+      </p>
+      <button id="btn-repare" type="button" class="btn ok">✅ Clôturer & Générer BL-SAV-</button>
+    </div>
+
+    <!-- ISSUE 2 : Pièce de rechange à commander -> Nouvelle visite à domicile -->
+    <div id="card-issue-visite" class="card hidden">
+      <h3>📅 Pièce de rechange à commander — Nouvelle visite à pourvoir</h3>
+      <p style="color:var(--muted); font-size:13px; margin:0 0 8px 0;">
+        Enregistre votre passage actuel et planifie la nouvelle visite à domicile dès réception de la pièce.
+      </p>
+      <div class="row">
+        <div>
+          <label class="field-label" for="dt-next-visite-debut">Nouvelle visite (début) :</label>
+          <input id="dt-next-visite-debut" type="datetime-local" />
+        </div>
+        <div>
+          <label class="field-label" for="dt-next-visite-fin">Fin prévue :</label>
+          <input id="dt-next-visite-fin" type="datetime-local" />
+        </div>
+      </div>
+      <button id="btn-planifier-visite" type="button" class="btn">📅 Enregistrer & Planifier nouvelle visite</button>
+    </div>
+
+    <!-- ISSUE 3 : Dommage client / hors garantie -> Devis SAV -->
+    <div id="card-issue-devis" class="card hidden">
+      <h3>📄 Dommage client / Hors garantie — Devis SAV requis</h3>
+      <p style="color:var(--muted); font-size:13px; margin:0 0 8px 0;">
+        Requalifie l'intervention en Hors Garantie et place le dossier en attente de devis (ATTENTE_ACCORD_DEVIS) pour chiffrage au bureau.
+      </p>
+      <button id="btn-devis" type="button" class="btn warn">📄 Envoyer pour Devis SAV</button>
+    </div>
+
+    <!-- ISSUE 4 : Retour atelier -> BR- ou BE- -->
+    <div id="card-issue-retour" class="card hidden">
+      <h3>🏭 Retour atelier (Bon de Retour BR- ou Bon d'Enlèvement BE-)</h3>
+      <div class="row" style="margin-bottom:4px;">
+        <select id="sel-chauffeur" aria-label="Chauffeur">
+          <option value="">Chauffeur (optionnel)</option>
+        </select>
+        <select id="sel-camion" aria-label="Camion">
+          <option value="">Camion (optionnel)</option>
+        </select>
+      </div>
+      <div class="row">
+        <div>
+          <label class="field-label" for="dt-enlev-debut">Date d'enlèvement camion (pour BE-) :</label>
+          <input id="dt-enlev-debut" type="datetime-local" />
+        </div>
+        <div>
+          <label class="field-label" for="dt-enlev-fin">Fin créneau enlèvement :</label>
+          <input id="dt-enlev-fin" type="datetime-local" />
+        </div>
+      </div>
+      <div class="row">
+        <button id="btn-br-emporte" type="button" class="btn warn">📦 Emporté maintenant (BR-)</button>
+        <button id="btn-br-camion" type="button" class="btn">🚚 Enlèvement par camion (BE-)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="sortie-status" class="status-msg hidden"></div>
+      <button id="link-br-pdf" type="button" class="btn ok hidden">📥 Télécharger / Partager PDF</button>
+    </div>
+  </section>
+
+  <!-- ÉCRAN 4 : MISSION CHAUFFEUR (ENLÈVEMENT BE- / LIVRAISON BL-SAV- + RG-30) -->
+  <section id="screen-mission" class="hidden">
+    <button id="btn-mission-back" class="btn secondary" style="min-height:40px;">← Retour aux missions</button>
+    <div id="mission-header" class="card"></div>
+    <div id="mission-finance-box" class="rg30-box hidden"></div>
+
+    <div class="card">
+      <h3>Transport & Observations</h3>
+      <div class="row" style="margin-bottom:4px;">
+        <select id="sel-mission-chauffeur" aria-label="Chauffeur">
+          <option value="">Chauffeur (optionnel)</option>
+        </select>
+        <select id="sel-mission-camion" aria-label="Camion">
+          <option value="">Camion (optionnel)</option>
+        </select>
+      </div>
+      <textarea id="txt-mission-note" rows="2" placeholder="Note chauffeur (état de l'article, remarque client)..."></textarea>
+    </div>
+
+    <div class="card">
+      <h3>Signature tactile du client</h3>
+      <canvas id="sig-mission-canvas" width="600" height="220"></canvas>
+      <button id="btn-clear-mission-sig" class="btn secondary" style="min-height:38px;">Effacer la signature</button>
+    </div>
+
+    <div class="card">
+      <div id="mission-derog-wrap" class="hidden" style="margin-bottom:8px;">
+        <label style="display:flex; align-items:center; gap:8px; font-size:14px;">
+          <input id="chk-mission-derog" type="checkbox" style="width:auto; margin:0;" />
+          <span>Dérogation remise Responsable SAV / Admin (RG-30)</span>
+        </label>
+      </div>
+      <button id="btn-confirm-enlevement" type="button" class="btn warn hidden">🚚 Confirmer Enlèvement & Signer BE-/BR-</button>
+      <button id="btn-confirm-livraison" type="button" class="btn ok hidden">✅ Confirmer Livraison & Générer BL-SAV-</button>
+      <div id="mission-status" class="status-msg hidden"></div>
+      <button id="link-mission-pdf" type="button" class="btn ok hidden">📥 Télécharger / Partager PDF</button>
+    </div>
+  </section>
+
+  <script src="/i18n.js"></script>
+  <script src="/app.js"></script>
+</body>
+
+</html>

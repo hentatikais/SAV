@@ -1,0 +1,79 @@
+{
+  "connection": {
+    "driver": "ODBC Driver 17 for SQL Server",
+    "server": "SERVEUR-ERP\\SQLEXPRESS",
+    "database": "POLYSOFT",
+    "uid": "sav_reader",
+    "trusted_connection": false,
+    "timeout_sec": 7,
+    "lock_timeout_ms": 3000
+  },
+  "tables": {
+    "client": "CLIENT",
+    "bc_entete": "BCDVCLI",
+    "bc_lignes": "LIGBCDVCLI",
+    "bl": "BLBR",
+    "reglement": "REGCLI",
+    "article": "ARTICLE"
+  },
+  "columns": {
+    "client": {
+      "code": "codcli",
+      "nom": "raisoc",
+      "telephone": "tel1",
+      "telephone_2": "tel2",
+      "adresse": "adr",
+      "ville": "ville",
+      "matricule_fiscal": "codtva",
+      "cin": "cin"
+    },
+    "bc_entete": {
+      "numero": "numfac",
+      "type_facture": "typfac",
+      "annuler": "annuler",
+      "date_bc": "datBc",
+      "date_facture": "datfac",
+      "date_livraison": "DateLiv",
+      "code_client": "codcli",
+      "nom_client": "raisoc",
+      "depot": "CodDep",
+      "montant": "mntbon",
+      "total_acompte": "TotAcmpt",
+      "total_livre": "TotLivre"
+    },
+    "bc_lignes": {
+      "numero_bc": "numfac",
+      "code_article": "codart",
+      "designation": "desart",
+      "quantite": "quantite",
+      "prix_ttc": "ttclig"
+    },
+    "bl": {
+      "numero": "numfac",
+      "numero_bc": "numcom",
+      "type_facture": "typfac",
+      "annuler": "annuler",
+      "date_livraison": "datfac",
+      "code_client": "codcli",
+      "code_article": "",
+      "montant": "mntbon",
+      "reste": "reste"
+    },
+    "reglement": {
+      "numero_caisse": "numcais",
+      "code_client": "codcli",
+      "date_reglement": "datreg",
+      "montant": "mntreg",
+      "mode_reglement": "modreg"
+    },
+    "article": {
+      "code": "codart",
+      "designation": "desart",
+      "famille": "famart",
+      "fournisseur": "codfrs",
+      "prix_vente_ht": "PUDHT",
+      "taux_tva": "tautva",
+      "duree_garantie_mois": "durgar"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+Constaté à l'exécution
+
+1- Création non atomique, et l'erreur n'est jamais montrée (critique). J'ai simulé une panne de génération du PDF du bon de retour. Le dossier, le BR et le statut BON_RETOUR_EMIS étaient déjà en base. La fenêtre est restée ouverte et aucun message n'est apparu : l'exception sort seulement en console, invisible avec --windows-console-mode=disable. Un second clic sur « Créer » a produit un second dossier, sans alerte de doublon. Le docstring annonce pourtant une « création atomique ». En cause, _finalize_creation (l.641-758) enchaîne plusieurs transactions sans try/except. Il tourne aussi sur le thread de l'interface, PDF et compression d'images compris.
+2- La touche Entrée dans la recherche ERP clique aussi sur « Suivant ». Elle fait apparaître la fenêtre « Étape 1 : Renseignez ou sélectionnez un client » et, si le nom est déjà rempli, passe à l'étape 2. Elle ne lance en plus que la recherche client, jamais la recherche de BC.
+3- Les modifications des champs client sont ignorées. Après sélection d'un client ERP, je change le téléphone et l'adresse : c'est l'ancien snapshot ERP qui est stocké. Si je remplace le nom par « PERSONNE TOTALEMENT DIFFERENTE », le dossier est quand même rattaché au client ERP initial (C001). Il faut réinitialiser _selected_erp_client quand l'utilisateur édite le nom, ou ajouter un bouton « Saisie hors ERP ».
+4- Dérogation de garantie sans contrôle de rôle. Avec un compte ACCUEIL, un article hors garantie passé en « Sous garantie » est enregistré comme dérogation validée par accueil1. La permission garantie:derogation est pourtant réservée au responsable SAV et à l'admin. Le wizard ne reçoit que le rôle, alors que les droits peuvent être personnalisés par utilisateur : il faut lui passer l'utilisateur.
+5- Visite à domicile sans technicien ni adresse acceptée. Le dossier passe en RDV_VISITE_PLANIFIE avec id_agent_affecte = NULL et une adresse vide. L'étape 3 n'a aucune validation. Comme l'API mobile vérifie l'affectation, le dossier ne sera probablement visible par aucun technicien.
+6- Photos.
+	* Une photo corrompue est ignorée en silence (l.716, except Exception: pass) : la création réussit, 0 pièce jointe, aucun message.
+	* L'orientation EXIF est perdue (une image 200×100 marquée « pivoter » ressort 200×100 sans EXIF), donc les photos de téléphone en portrait seront de travers.
+7- Contrôle de doublon (RG-17) inopérant hors ERP. verifier_doublon_ouvert renvoie [] sans id_client_sav ni code_client_erp, et le wizard ne passe ni l'un ni l'autre pour un client externe. C'est aussi pourquoi le second dossier du point 1 n'a déclenché aucune alerte.
+8- BC et client incohérents. Après sélection d'un BC du client C001, le choix d'un autre client C777 laisse le BC et ses articles en place. Le dossier est alors créé pour C777 avec le BC de C001.
+
+Constaté à la lecture du code
+
+Les réponses ERP asynchrones peuvent arriver dans le désordre. Si on clique le BC A puis le BC B, les lignes de A peuvent écraser celles de B. Si le chargement échoue, _selected_bc reste renseigné et le libellé affiche « chargement… » indéfiniment.
+Un article ERP est repris avec la quantité entière du BC (6 unités dans mon test), sans champ pour le nombre d'unités défectueuses, et peut être ajouté en double.
+Le constat est copié sur chaque article au moment de l'ajout : le modifier ensuite n'a aucun effet sur les lignes déjà ajoutées. Un constat vide est accepté.
+Écart avec la spécification : le docstring et le sous-titre de l'étape 3 annoncent un « délai prévisionnel (+3j/+7j/+15j) », mais aucun champ n'existe et date_retour_previsionnelle=None est codé en dur (l.744). Les BR sortent donc sans date de retour. Cela explique les imports inutilisés QDate, QDateEdit et date.
+media/photos et media/pdfs sont relatifs au répertoire courant. C'est correct avec le .bat (cd /d %~dp0), mais à vérifier pour les raccourcis créés par l'installateur Inno (WorkingDir).
+Les deux wizards ne sont testés que par import (test_phase1_qa.py:115, test_phase3.py:267), sans aucun test de comportement.

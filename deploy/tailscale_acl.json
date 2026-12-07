@@ -1,0 +1,13 @@
+{
+  "tagOwners": {
+    "tag:sav-server": ["autogroup:admin"],
+    "tag:sav-mobile": ["autogroup:admin"]
+  },
+  "acls": [
+    {
+      "action": "accept",
+      "src": ["tag:sav-mobile"],
+      "dst": ["tag:sav-server:443"]
+    }
+  ]
+}

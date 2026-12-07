@@ -1,0 +1,39 @@
+# Secrets & configuration locale (Hard Constraint #7 / DoD)
+.env
+.env.*
+erp_config.json
+db_config.json
+*.dpapi
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+build/
+build_nuitka/
+dist/
+Releases/
+
+# Fichiers de sauvegarde de code locaux
+*_bac.py
+
+# Tests & outils
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.vscode/
+
+# Bases locales, médias, exports & installeurs tiers
+*.db
+*.sqlite
+*.sqlite3
+data/
+media/
+logs/
+exports/
+deploy/tailscale-setup-latest.exe

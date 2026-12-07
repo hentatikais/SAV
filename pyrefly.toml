@@ -1,0 +1,5 @@
+python-interpreter-path = "C:\\Users\\henta\\AppData\\Local\\Programs\\Python\\Python312\\python.exe"
+project-includes = ["**/*.py"]
+
+[errors]
+untyped-import = false
