@@ -182,7 +182,7 @@ def build_mobile_cmd(
     )
     cmd.extend(
         [
-            "--windows-console-mode=force",
+            "--windows-console-mode=disable",
             f"--include-data-dir={ROOT_DIR / 'mobile_web'}=mobile_web",
             # Imports dynamiques Uvicorn + Starlette multipart
             "--include-module=uvicorn.logging",

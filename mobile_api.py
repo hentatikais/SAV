@@ -1884,7 +1884,7 @@ def create_mobile_app(
                                     "result": {
                                         "cols": cols,
                                         "rows": enc_rows,
-                                        "affected_row_count": max(0, int(cur.rowcount or 0)),
+                                        "affected_row_count": max(0, cur.rowcount or 0),
                                         "last_insert_rowid": str(cur.lastrowid) if cur.lastrowid is not None else None,
                                     },
                                 },
@@ -2054,9 +2054,20 @@ def _disable_windows_console_quick_edit() -> None:
 
 
 if __name__ == "__main__":  # pragma: no cover
+    import sys
     import uvicorn
 
-    _disable_windows_console_quick_edit()
-    setup_logging("sav_server", attach_console=True, capture_uvicorn=True)
+    has_console = sys.stdout is not None and sys.stderr is not None
+    if not has_console:
+        _devnull = open(os.devnull, "w", encoding="utf-8")
+        if sys.stdout is None:
+            sys.stdout = _devnull
+        if sys.stderr is None:
+            sys.stderr = _devnull
+    else:
+        _disable_windows_console_quick_edit()
+
+    setup_logging("sav_server", attach_console=has_console, capture_uvicorn=True)
     # Hard Constraint #9 : écoute STRICTEMENT locale (exposée uniquement via `tailscale serve --bg 8000`)
-    uvicorn.run(app, host=BIND_HOST, port=BIND_PORT)
+    # log_config=None évite le crash `NoneType.isatty()` d'Uvicorn lorsque compilé sans console (--windows-console-mode=disable)
+    uvicorn.run(app, host=BIND_HOST, port=BIND_PORT, log_config=None)
