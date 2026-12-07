@@ -296,8 +296,8 @@ class WizardReclamationDialog(QWizard):
         grp_mode = QGroupBox("Prise en charge initiale")
         self.form_mode = QFormLayout(grp_mode)
         self.cmb_mode = QComboBox()
-        self.cmb_mode.addItem("Visite à domicile (Sans réception article)", ModeIntervention.VISITE_DOMICILE)
         self.cmb_mode.addItem("Prise en charge retour usine (Apporter l'article → BR-)", "PRISE_EN_CHARGE_RETOUR")
+        self.cmb_mode.addItem("Visite à domicile (Sans réception article)", ModeIntervention.VISITE_DOMICILE)
         self.cmb_mode.addItem("Retour en usine / atelier (Article reçu)", ModeIntervention.RETOUR_USINE)
         self.cmb_mode.currentIndexChanged.connect(self._sync_action_panel)
 

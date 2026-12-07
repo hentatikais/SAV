@@ -1370,9 +1370,14 @@ def test_prise_en_charge_initiale_sans_planification_date_predictive_et_pc_sav(
 
     # UI WizardReclamationDialog & DialogSaisieRapide :
     # - chk_sans_planification supprimé
-    # - Wizard : transition auto activée -> NOUVELLE_VISITE (RDV_VISITE_PLANIFIE), désactivée -> PRISE_EN_CHARGE + date prédictive + PC-SAV-
+    # - Mode par défaut : PRISE_EN_CHARGE_RETOUR (apporter l'article → BR-)
+    # - En VISITE_DOMICILE : transition auto activée -> NOUVELLE_VISITE, désactivée -> PRISE_EN_CHARGE + date prédictive + PC-SAV-
     wiz = WizardReclamationDialog(db, erp=None, utilisateur="accueil", role=RoleUtilisateur.ACCUEIL)
     assert not hasattr(wiz, "chk_sans_planification")
+    assert wiz.cmb_mode.currentData() == "PRISE_EN_CHARGE_RETOUR"
+    assert wiz._resolve_workflow_kind() == "RETOUR_BR"
+    wiz.cmb_mode.setCurrentIndex(wiz.cmb_mode.findData(ModeIntervention.VISITE_DOMICILE))
+    wiz._sync_action_panel()
     assert wiz.cmb_mode.currentData() == ModeIntervention.VISITE_DOMICILE
     assert wiz.cmb_agent.currentData() is None
     assert wiz.chk_auto_transition.isChecked() is True
@@ -1389,6 +1394,10 @@ def test_prise_en_charge_initiale_sans_planification_date_predictive_et_pc_sav(
 
     dlg = DialogSaisieRapide(db, erp=None, utilisateur="accueil", role=RoleUtilisateur.ACCUEIL)
     assert not hasattr(dlg, "chk_sans_planification")
+    assert dlg.cmb_mode.currentData() == "PRISE_EN_CHARGE_RETOUR"
+    assert dlg._resolve_workflow_kind() == "RETOUR_BR"
+    dlg.cmb_mode.setCurrentIndex(dlg.cmb_mode.findData(ModeIntervention.VISITE_DOMICILE))
+    dlg._sync_action_panel()
     assert dlg.cmb_mode.currentData() == ModeIntervention.VISITE_DOMICILE
     assert dlg.cmb_agent.currentData() is None
     assert dlg._resolve_workflow_kind() == "PRISE_EN_CHARGE"
@@ -2475,13 +2484,14 @@ def test_ajout_fournisseur_absent_polysoft_meme_apres_recu_usine(tmp_path: Path)
         utilisateur="accueil",
     )
     assert rec.id_reclamation is not None and rec.lignes[0].id_ligne is not None
-    rec = db.changer_statut(rec.id_reclamation, StatutDossier.BON_RETOUR_EMIS, "accueil", RoleUtilisateur.ACCUEIL, rec.row_version)
-    rec = db.changer_statut(rec.id_reclamation, StatutDossier.RECU_USINE, "resp", RoleUtilisateur.RESPONSABLE_SAV, rec.row_version)
+    rec_id = rec.id_reclamation
+    rec = db.changer_statut(rec_id, StatutDossier.BON_RETOUR_EMIS, "accueil", RoleUtilisateur.ACCUEIL, rec.row_version)
+    rec = db.changer_statut(rec_id, StatutDossier.RECU_USINE, "resp", RoleUtilisateur.RESPONSABLE_SAV, rec.row_version)
     assert rec.statut_global == StatutDossier.RECU_USINE
 
     # Compléter le fournisseur après RECU_USINE via regulariser_dossier
     rec_maj = db.regulariser_dossier(
-        id_reclamation=rec.id_reclamation,
+        id_reclamation=rec_id,
         utilisateur="resp",
         role=RoleUtilisateur.RESPONSABLE_SAV,
         row_version=rec.row_version,
@@ -2491,6 +2501,71 @@ def test_ajout_fournisseur_absent_polysoft_meme_apres_recu_usine(tmp_path: Path)
     assert "ITALIA RELAX SARL" in db.lister_fournisseurs_connus()
     retours = db.calculer_retours_fournisseurs()
     assert any(r["fournisseur"] == "ITALIA RELAX SARL" for r in retours)
+
+
+def test_agent_alertes_reseau_sans_ui_et_commande_velopack(sav_db_path: Path, tmp_path: Path) -> None:
+    """Vérifie que l'agent d'alertes postes réseau notifie sans UI Qt et formate sa commande."""
+    import threading
+    from datetime import datetime as _datetime
+
+    from windows_notifications import get_alert_agent_command, run_client_alert_agent
+
+    db = SAVDatabase(sav_db_path)
+    rec = db.creer_reclamation(
+        SAVReclamation(
+            numero_dossier="",
+            source_origine=SourceOrigine.EXTERNE,
+            mode_intervention=ModeIntervention.RETOUR_USINE,
+            client=SAVClient(est_externe=True, nom_raison_sociale="Client Alerte Reseau", telephone="22554433"),
+            lignes=[
+                SAVReclamationLigne(
+                    type_ligne=TypeLigne.ARTICLE_EXTERNE,
+                    designation="Table Basse",
+                    type_garantie_calcule=TypeGarantie.EXTERNE_PAYANT,
+                    type_garantie_retenu=TypeGarantie.EXTERNE_PAYANT,
+                )
+            ],
+        ),
+        utilisateur="accueil",
+    )
+    assert rec.id_reclamation is not None
+    rec_id = rec.id_reclamation
+    db.changer_statut(
+        rec_id, StatutDossier.BON_RETOUR_EMIS, "accueil", RoleUtilisateur.ACCUEIL, rec.row_version
+    )
+    db.creer_document(
+        SAVDocument(
+            id_reclamation=rec_id,
+            type_document=TypeDocument.BON_RETOUR,
+            numero_document="",
+            date_retour_previsionnelle=date.today() - timedelta(days=5),
+        ),
+        utilisateur="accueil",
+    )
+
+    notifs: list[tuple[str, str, bool]] = []
+    stop_ev = threading.Event()
+
+    def _fake_notify(title: str, message: str, *, is_critical: bool = False, timeout_ms: int = 8000) -> bool:
+        notifs.append((title, message, is_critical))
+        stop_ev.set()
+        return True
+
+    rc = run_client_alert_agent(
+        poll_interval_sec=0.05,
+        stop_event=stop_ev,
+        db_factory=lambda: db,
+        notify_fn=_fake_notify,
+        single_instance=False,
+    )
+    assert rc == 0
+    assert len(notifs) == 1
+    assert rec.numero_dossier in notifs[0][1]
+
+    cmd = get_alert_agent_command(working_dir=tmp_path)
+    assert "--agent-alertes" in cmd
+    assert "--workdir" in cmd
+    assert str(tmp_path.resolve()) in cmd
 
 
 

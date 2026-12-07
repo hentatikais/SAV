@@ -13,6 +13,7 @@
 #define MyDesktopExe "desktop\sav_main.dist\SAV_Desktop.exe"
 #define MyMobileExe "mobile\mobile_api.dist\SAV_Serveur_Mobile.exe"
 #define TailscaleSetupPath "..\deploy\tailscale-setup-latest.exe"
+#define VelopackSetupPath "..\Releases\MeublesCinqEtoiles.SAV-win-Setup.exe"
 
 [Setup]
 AppId={{8F6C3B42-2E7B-4F31-9C4D-5A8D1E2F9012}
@@ -49,6 +50,7 @@ Name: "server"; Description: "Serveur Web Mobile, Base Distante Hrana v2 & Dict�
 [Tasks]
 Name: "desktopicon"; Description: "Créer un raccourci sur le Bureau"; GroupDescription: "Raccourcis :"
 Name: "autostartmobile"; Description: "Démarrer automatiquement le Serveur Web Mobile / DB (127.0.0.1:8000) à l'ouverture de session"; GroupDescription: "Serveur Web Techniciens :"; Components: server
+Name: "autostartalerts"; Description: "Afficher les alertes SAV Windows en arrière-plan au démarrage (même app fermée — postes réseau)"; GroupDescription: "Notifications & Alertes :"; Components: desktop
 
 [Dirs]
 ; Sécurité : data\ (sav.db, hash, DPAPI) réservé à l'utilisateur serveur & admins (pas de users-modify global)
@@ -63,8 +65,15 @@ Name: "{app}\media\audio"; Permissions: users-modify
 Name: "{app}\exports"; Permissions: users-modify
 
 [Files]
-; Application Desktop compilée Nuitka
+; Icône officielle (utilisée pour les raccourcis même si Desktop est installé via Velopack)
+Source: "..\assets\sav_icon.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
+; Application Desktop : embarque l'installeur Velopack si compilé (active les mises à jour auto GitHub),
+; sinon copie directement le dossier Nuitka standalone.
+#if FileExists(VelopackSetupPath)
+Source: "{#VelopackSetupPath}"; DestDir: "{tmp}"; DestName: "MeublesCinqEtoiles.SAV-win-Setup.exe"; Flags: deleteafterinstall; Components: desktop
+#else
 Source: "..\dist\desktop\sav_main.dist\*"; DestDir: "{app}\desktop\sav_main.dist"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: desktop
+#endif
 ; Serveur Mobile API + Hrana v2 + STT compilé Nuitka (PC Serveur uniquement)
 Source: "..\dist\mobile\mobile_api.dist\*"; DestDir: "{app}\mobile\mobile_api.dist"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: server
 ; Fichiers PWA mobiles (PC Serveur uniquement)
@@ -81,9 +90,13 @@ Source: "{#TailscaleSetupPath}"; DestDir: "{tmp}"; DestName: "tailscale-setup-la
 #endif
 
 [Icons]
-Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\Lancer_SAV_Production.bat"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyDesktopExe}"; Tasks: desktopicon
-Name: "{group}\{#MyAppShortName} (Desktop + Serveur)"; Filename: "{app}\Lancer_SAV_Production.bat"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyDesktopExe}"
-Name: "{group}\SAV Desktop uniquement"; Filename: "{app}\{#MyDesktopExe}"; WorkingDir: "{app}"
+Name: "{autodesktop}\{#MyAppShortName}"; Filename: "{app}\Lancer_SAV_Production.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\sav_icon.ico"; Tasks: desktopicon
+Name: "{group}\{#MyAppShortName} (Desktop + Serveur)"; Filename: "{app}\Lancer_SAV_Production.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\sav_icon.ico"
+#if FileExists(VelopackSetupPath)
+Name: "{group}\SAV Desktop uniquement"; Filename: "{localappdata}\MeublesCinqEtoiles.SAV\current\SAV_Desktop.exe"; Parameters: "--workdir ""{app}"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\sav_icon.ico"
+#else
+Name: "{group}\SAV Desktop uniquement"; Filename: "{app}\{#MyDesktopExe}"; Parameters: "--workdir ""{app}"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\sav_icon.ico"
+#endif
 Name: "{group}\Désinstaller {#MyAppShortName}"; Filename: "{uninstallexe}"
 
 [Run]
@@ -91,8 +104,12 @@ Name: "{group}\Désinstaller {#MyAppShortName}"; Filename: "{uninstallexe}"
 #if FileExists(TailscaleSetupPath)
 Filename: "{tmp}\tailscale-setup-latest.exe"; Parameters: "/quiet"; StatusMsg: "Installation de Tailscale en cours..."; Flags: waituntilterminated; Check: ShouldInstallBundledTailscale
 #endif
+; 1b. Installer SAV Desktop via Velopack (dans %LOCALAPPDATA% de l'utilisateur -> mises à jour auto GitHub activées !)
+#if FileExists(VelopackSetupPath)
+Filename: "{tmp}\MeublesCinqEtoiles.SAV-win-Setup.exe"; Parameters: "--silent"; StatusMsg: "Installation de SAV Desktop avec mises à jour automatiques Velopack..."; Flags: waituntilterminated runasoriginaluser; Components: desktop
+#endif
 ; 2. Configuration post-installation (DPAPI CurrentUser -> runasoriginaluser obligatoire !)
-Filename: "powershell.exe"; Parameters: "{code:GetConfigScriptParams}"; WorkingDir: "{app}"; StatusMsg: "Configuration de Polysoft (DPAPI), du serveur mobile et de Tailscale..."; Flags: waituntilterminated runasoriginaluser
+Filename: "powershell.exe"; Parameters: "{code:GetConfigScriptParams}"; WorkingDir: "{app}"; StatusMsg: "Configuration de Polysoft (DPAPI), du serveur mobile, des alertes et de Tailscale..."; Flags: waituntilterminated runasoriginaluser
 ; 3. Proposer le lancement immédiat du Module SAV
 Filename: "{app}\Lancer_SAV_Production.bat"; Description: "Lancer {#MyAppShortName} maintenant"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
@@ -206,6 +223,9 @@ begin
 
   if WizardIsTaskSelected('autostartmobile') then
     Args := Args + ' -AutoStartMobile';
+
+  if WizardIsTaskSelected('autostartalerts') then
+    Args := Args + ' -AutoStartAlerts';
 
   Result := Args;
 end;

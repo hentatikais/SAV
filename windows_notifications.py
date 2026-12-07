@@ -13,7 +13,10 @@ import asyncio
 import logging
 import os
 import subprocess
+import sys
+import threading
 import time
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from i18n import tr, tr_type_alerte
@@ -168,3 +171,208 @@ class ServerAlertNotifier:
                 await asyncio.wait_for(stop_event.wait(), timeout=wait_sec)
             except asyncio.TimeoutError:
                 continue
+
+
+# =============================================================================
+# AGENT SILENCIEUX D'ALERTES POUR POSTES RÉSEAU (APP FERMÉE)
+# =============================================================================
+
+ALERT_AGENT_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+ALERT_AGENT_VALUE_NAME = "MeublesCinqEtoiles_SAV_AlertAgent"
+VELOPACK_APP_ID = "MeublesCinqEtoiles.SAV"
+
+
+def resolve_velopack_desktop_exe() -> Optional[Path]:
+    """Retourne le chemin de SAV_Desktop.exe installé via Velopack s'il existe."""
+    local_app = os.environ.get("LOCALAPPDATA", "").strip()
+    if not local_app:
+        return None
+    cand = Path(local_app) / VELOPACK_APP_ID / "current" / "SAV_Desktop.exe"
+    return cand if cand.is_file() else None
+
+
+def get_alert_agent_command(working_dir: Optional[Path] = None) -> str:
+    """
+    Construit la ligne de commande de l'agent d'alertes silencieux pour le démarrage Windows.
+    Privilégie l'exécutable Velopack (`%LOCALAPPDATA%\\MeublesCinqEtoiles.SAV\\current\\SAV_Desktop.exe`)
+    pour rester automatiquement à jour lors des mises à jour Velopack.
+    """
+    wd = (working_dir or Path.cwd()).resolve()
+    vpk_exe = resolve_velopack_desktop_exe()
+    if vpk_exe is not None:
+        return f'"{vpk_exe}" --agent-alertes --workdir "{wd}"'
+
+    exe = Path(sys.executable).resolve()
+    if exe.name.lower() in ("python.exe", "pythonw.exe"):
+        pyw = exe.with_name("pythonw.exe")
+        runner = pyw if pyw.is_file() else exe
+        script = (Path(__file__).resolve().parent / "sav_main.py").resolve()
+        return f'"{runner}" "{script}" --agent-alertes --workdir "{wd}"'
+    return f'"{exe}" --agent-alertes --workdir "{wd}"'
+
+
+def is_alert_agent_autostart_enabled() -> bool:
+    """Indique si l'agent d'alertes SAV est enregistré au démarrage de session Windows (HKCU Run)."""
+    if os.name != "nt":
+        return False
+    try:
+        import winreg  # type: ignore
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, ALERT_AGENT_RUN_KEY, 0, winreg.KEY_READ) as key:
+            val, _ = winreg.QueryValueEx(key, ALERT_AGENT_VALUE_NAME)
+            return bool(str(val or "").strip())
+    except FileNotFoundError:
+        return False
+    except Exception:
+        return False
+
+
+def set_alert_agent_autostart(enabled: bool, working_dir: Optional[Path] = None) -> Tuple[bool, str]:
+    """Active ou désactive le démarrage automatique de l'agent d'alertes Windows (HKCU Run, sans UAC)."""
+    if os.name != "nt":
+        return False, "Le démarrage automatique Windows n'est disponible que sous Windows."
+    try:
+        import winreg  # type: ignore
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            ALERT_AGENT_RUN_KEY,
+            0,
+            winreg.KEY_SET_VALUE | winreg.KEY_READ,
+        ) as key:
+            if enabled:
+                cmd = get_alert_agent_command(working_dir=working_dir)
+                winreg.SetValueEx(key, ALERT_AGENT_VALUE_NAME, 0, winreg.REG_SZ, cmd)
+                return True, "Alertes Windows en arrière-plan activées au démarrage de session."
+            try:
+                winreg.DeleteValue(key, ALERT_AGENT_VALUE_NAME)
+            except FileNotFoundError:
+                pass
+            return True, "Alertes Windows en arrière-plan désactivées au démarrage."
+    except Exception as exc:
+        logger.warning("Impossible de modifier le démarrage automatique des alertes : %s", exc)
+        return False, f"Erreur registre Windows : {exc}"
+
+
+def launch_alert_agent_background(working_dir: Optional[Path] = None) -> bool:
+    """Lance l'agent d'alertes silencieux immédiatement en arrière-plan (détaché, sans fenêtre)."""
+    if os.name != "nt":
+        return False
+    wd = (working_dir or Path.cwd()).resolve()
+    vpk_exe = resolve_velopack_desktop_exe()
+    if vpk_exe is not None:
+        argv = [str(vpk_exe), "--agent-alertes", "--workdir", str(wd)]
+    else:
+        exe = Path(sys.executable).resolve()
+        if exe.name.lower() in ("python.exe", "pythonw.exe"):
+            pyw = exe.with_name("pythonw.exe")
+            runner = pyw if pyw.is_file() else exe
+            script = (Path(__file__).resolve().parent / "sav_main.py").resolve()
+            argv = [str(runner), str(script), "--agent-alertes", "--workdir", str(wd)]
+        else:
+            argv = [str(exe), "--agent-alertes", "--workdir", str(wd)]
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    try:
+        subprocess.Popen(
+            argv,
+            cwd=str(wd),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+        )
+        return True
+    except Exception as exc:
+        logger.warning("Impossible de lancer l'agent d'alertes en arrière-plan : %s", exc)
+        return False
+
+
+def _acquire_single_instance_mutex(name: str = r"Local\MeublesCinqEtoiles_SAV_AlertAgent") -> Optional[int]:
+    """Acquiert un mutex Windows nommé pour éviter les instances multiples de l'agent d'alertes."""
+    if os.name != "nt":
+        return 1
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.CreateMutexW(None, False, name)
+        if not handle:
+            return None
+        # ERROR_ALREADY_EXISTS = 183
+        if kernel32.GetLastError() == 183:
+            kernel32.CloseHandle(handle)
+            return None
+        return int(handle)
+    except Exception:
+        return 1
+
+
+def _release_single_instance_mutex(handle: Optional[int]) -> None:
+    if os.name != "nt" or not handle or handle == 1:
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.kernel32.CloseHandle(handle)
+    except Exception:
+        pass
+
+
+def run_client_alert_agent(
+    *,
+    poll_interval_sec: Optional[float] = None,
+    cooldown_minutes: int = 60,
+    stop_event: Optional[threading.Event] = None,
+    db_factory: Optional[Callable[[], Any]] = None,
+    notify_fn: Callable[..., bool] = send_windows_notification,
+    single_instance: bool = True,
+) -> int:
+    """
+    Boucle légère d'arrière-plan (sans interface Qt) destinée aux postes réseau :
+    interroge périodiquement la base SAV (distante via Tailscale/Hrana ou locale)
+    et affiche les notifications système Windows même lorsque l'application est fermée.
+    """
+    mutex_handle: Optional[int] = None
+    if single_instance:
+        mutex_handle = _acquire_single_instance_mutex()
+        if mutex_handle is None:
+            logger.info("Agent d'alertes SAV déjà actif sur cette session — arrêt de l'instance doublon.")
+            return 0
+
+    ev = stop_event or threading.Event()
+    env_interval = os.environ.get("SAV_ALERT_AGENT_INTERVAL_SEC", "").strip()
+    override_sec: Optional[float] = poll_interval_sec
+    if override_sec is None and env_interval:
+        try:
+            override_sec = max(10.0, float(env_interval))
+        except ValueError:
+            override_sec = None
+
+    def _default_db_factory() -> Any:
+        from sav_database import SAVDatabase
+
+        return SAVDatabase.from_config()
+
+    factory = db_factory or _default_db_factory
+    notifier: Optional[ServerAlertNotifier] = None
+
+    try:
+        logger.info("Agent d'alertes SAV démarré (workdir=%s).", Path.cwd())
+        while not ev.is_set():
+            try:
+                if notifier is None:
+                    db = factory()
+                    notifier = ServerAlertNotifier(
+                        db,
+                        notify_fn=notify_fn,
+                        cooldown_minutes=cooldown_minutes,
+                    )
+                notifier.check_once()
+                wait_sec = override_sec if override_sec is not None else notifier._get_interval_seconds()
+            except Exception as exc:
+                logger.warning("Agent d'alertes : erreur temporaire de connexion/vérification (%s).", exc)
+                notifier = None
+                wait_sec = override_sec if override_sec is not None else 120.0
+            ev.wait(timeout=max(0.05, float(wait_sec)))
+        return 0
+    finally:
+        _release_single_instance_mutex(mutex_handle)

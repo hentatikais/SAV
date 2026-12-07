@@ -15,7 +15,8 @@ param(
     [string]$ErpDriver = "ODBC Driver 17 for SQL Server",
     [switch]$ConfigureTailscale,
     [string]$TailscaleAuthKey = "",
-    [switch]$AutoStartMobile
+    [switch]$AutoStartMobile,
+    [switch]$AutoStartAlerts
 )
 
 $ErrorActionPreference = "Stop"
@@ -135,6 +136,29 @@ if ($AutoStartMobile) {
         } catch {
             Write-Warning "Impossible de créer la tâche planifiée automatique : $_"
         }
+    }
+}
+
+# 3b. Agent silencieux d'alertes Windows au démarrage de session (postes réseau / app fermée)
+if ($AutoStartAlerts) {
+    $VelopackExe = Join-Path $env:LOCALAPPDATA "MeublesCinqEtoiles.SAV\current\SAV_Desktop.exe"
+    $DesktopExe = if (Test-Path $VelopackExe) {
+        $VelopackExe
+    } else {
+        Join-Path $InstallDir "desktop\sav_main.dist\SAV_Desktop.exe"
+    }
+    if (Test-Path $DesktopExe) {
+        try {
+            $RunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+            $CmdVal = "`"$DesktopExe`" --agent-alertes --workdir `"$InstallDir`""
+            Set-ItemProperty -Path $RunKey -Name "MeublesCinqEtoiles_SAV_AlertAgent" -Value $CmdVal
+            Start-Process -FilePath $DesktopExe -ArgumentList @("--agent-alertes", "--workdir", $InstallDir) -WorkingDirectory $InstallDir -WindowStyle Hidden
+            Write-Host "[OK] Agent d'alertes Windows en arrière-plan activé et démarré ($DesktopExe)." -ForegroundColor Green
+        } catch {
+            Write-Warning "Impossible d'activer l'agent d'alertes Windows : $_"
+        }
+    } else {
+        Write-Warning "Exécutable SAV_Desktop.exe introuvable pour l'agent d'alertes."
     }
 }
 

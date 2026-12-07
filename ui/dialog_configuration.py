@@ -1099,12 +1099,20 @@ class DialogConfigurationSAV(QDialog):
         self.txt_update_url = QLineEdit(cfg.update_repo_url)
         self.txt_update_url.setPlaceholderText("https://github.com/<utilisateur>/<depot> (mises à jour auto Velopack)")
 
+        from windows_notifications import is_alert_agent_autostart_enabled
+
+        self.chk_alert_agent_autostart = QCheckBox(
+            "🔔 Afficher les alertes Windows en arrière-plan au démarrage (app fermée — postes réseau)"
+        )
+        self.chk_alert_agent_autostart.setChecked(is_alert_agent_autostart_enabled())
+
         form.addRow("Profil du poste :", self.cmb_mode_poste)
         form.addRow("Moteur base SAV :", self.cmb_db_backend)
         form.addRow("URL Serveur DB (Hrana) :", self.txt_turso_url)
         form.addRow("Clé d'accès DB :", self.txt_turso_token)
         form.addRow("URL Serveur Médias & STT :", self.txt_media_server_url)
         form.addRow("URL Mises à jour (Velopack) :", self.txt_update_url)
+        form.addRow("Alertes poste réseau :", self.chk_alert_agent_autostart)
         lay.addWidget(grp)
 
         hl_act = QHBoxLayout()
@@ -1180,9 +1188,17 @@ class DialogConfigurationSAV(QDialog):
         plain_tok = self.txt_turso_token.text().strip() or None
         cfg_path = save_db_config(new_cfg, plain_turso_token=plain_tok)
         self.txt_turso_token.clear()
+
+        from windows_notifications import launch_alert_agent_background, set_alert_agent_autostart
+
+        want_alerts = self.chk_alert_agent_autostart.isChecked()
+        ok_al, msg_al = set_alert_agent_autostart(want_alerts, working_dir=Path.cwd())
+        if ok_al and want_alerts:
+            launch_alert_agent_background(working_dir=Path.cwd())
+
         self.lbl_turso_status.setStyleSheet("color: #15803D; font-weight: 600;")
         self.lbl_turso_status.setText(
-            f"✅ Configuration enregistrée dans {cfg_path}. Redémarrez l'application pour appliquer le changement de base."
+            f"✅ Configuration enregistrée dans {cfg_path}. {msg_al} Redémarrez l'application pour appliquer le changement de base."
         )
 
     def _check_velopack_updates(self) -> None:

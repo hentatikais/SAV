@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import logging
+import os
 import sys
 from datetime import date
 from pathlib import Path
@@ -1238,11 +1239,34 @@ class SAVMainWindow(QMainWindow):
             self._handle_creation_dialog_outputs(dlg)
 
 
+def _apply_cli_workdir(argv: List[str]) -> None:
+    """Applique `--workdir <dossier>` si fourni (utile pour Velopack et l'agent d'alertes)."""
+    for idx, arg in enumerate(argv):
+        if arg == "--workdir" and idx + 1 < len(argv):
+            cand = Path(argv[idx + 1]).expanduser()
+            if cand.is_dir():
+                os.chdir(cand)
+            return
+        if arg.startswith("--workdir="):
+            cand = Path(arg.split("=", 1)[1]).expanduser()
+            if cand.is_dir():
+                os.chdir(cand)
+            return
+
+
 def main() -> int:
     # Bootstrap Velopack (doit s'exécuter avant QApplication pour gérer install/update/uninstall)
     from app_updater import init_velopack_bootstrap
 
     init_velopack_bootstrap()
+    _apply_cli_workdir(sys.argv[1:])
+
+    # Mode agent silencieux d'alertes pour postes réseau (aucune fenêtre Qt)
+    if "--agent-alertes" in sys.argv[1:]:
+        setup_logging("sav_alert_agent")
+        from windows_notifications import run_client_alert_agent
+
+        return run_client_alert_agent()
 
     log_path = setup_logging("sav_desktop")
     logger = logging.getLogger("sav.desktop")

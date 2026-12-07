@@ -27,4 +27,5 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           SAV_STT_PRELOAD: "0"
+          SAV_DISABLE_WIN_NOTIFICATIONS: "1"
         run: pytest -v

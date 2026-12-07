@@ -44,7 +44,17 @@ def init_velopack_bootstrap() -> None:
     """
     Doit être appelé tout au début de `sav_main.py` (avant `QApplication`).
     Gère les événements d'installation / mise à jour / désinstallation Velopack.
+    Ignoré silencieusement en mode développement Python (`python sav_main.py`).
     """
+    import sys
+    from pathlib import Path
+
+    exe_path = Path(sys.executable).resolve()
+    is_velopack_installed = (exe_path.parent.parent / "Update.exe").is_file() or (
+        exe_path.parent / "Update.exe"
+    ).is_file()
+    if not is_velopack_installed:
+        return
     try:
         import velopack  # type: ignore
 
@@ -52,7 +62,7 @@ def init_velopack_bootstrap() -> None:
     except ImportError:
         pass
     except Exception as exc:
-        logger.debug("Bootstrap Velopack ignoré (mode dev ou non packagé) : %s", exc)
+        logger.debug("Bootstrap Velopack ignoré : %s", exc)
 
 
 def _make_update_manager(source_url: str, access_token: Optional[str] = None) -> Any:

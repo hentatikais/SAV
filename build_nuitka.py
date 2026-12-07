@@ -110,12 +110,13 @@ def build_desktop_cmd(
             "--windows-console-mode=disable",
             "--enable-plugin=pyside6",
             "--include-qt-plugins=platforms,styles,imageformats,iconengines,multimedia",
-            # Modules i18n / Arabe RTL, Backend multi-postes & Mises à jour auto Velopack
+            # Modules i18n / Arabe RTL, Backend multi-postes, Agent alertes & Mises à jour auto Velopack
             "--include-module=i18n",
             "--include-module=i18n_ui_ar",
             "--include-module=db_backend",
             "--include-module=migrate_to_turso",
             "--include-module=app_updater",
+            "--include-module=windows_notifications",
             "--include-package=velopack",
             "--include-module=arabic_reshaper",
             "--include-module=bidi.algorithm",
@@ -129,7 +130,6 @@ def build_desktop_cmd(
             "--nofollow-import-to=pytest",
             "--nofollow-import-to=tests",
             "--nofollow-import-to=mobile_api",
-            "--nofollow-import-to=windows_notifications",
             "--nofollow-import-to=uvicorn",
             "--nofollow-import-to=starlette",
             "--nofollow-import-to=fastapi",
@@ -303,7 +303,12 @@ def _prepare_dist_helpers(mode: str, target: str) -> None:
         bat_lines.extend(
             [
                 "echo [3/3] Ouverture de l'application Desktop SAV...",
-                f'start "" "%~dp0{desktop_exe}"',
+                'set "VELOPACK_DESKTOP=%LOCALAPPDATA%\\MeublesCinqEtoiles.SAV\\current\\SAV_Desktop.exe"',
+                'if exist "%VELOPACK_DESKTOP%" (',
+                '    start "" "%VELOPACK_DESKTOP%" --workdir "%~dp0."',
+                ") else (",
+                f'    start "" "%~dp0{desktop_exe}" --workdir "%~dp0."',
+                ")",
             ]
         )
 
@@ -525,15 +530,15 @@ def main(argv: Optional[List[str]] = None) -> None:
     if args.download_tailscale:
         _download_tailscale(dry_run=args.dry_run)
 
-    if args.installer or args.installer_only:
-        if args.mode != "standalone":
-            print("[ATTENTION] L'installeur Inno Setup est configuré pour le mode --mode standalone.")
-        _build_installer(dry_run=args.dry_run)
-
     if args.velopack or args.velopack_only:
         if args.mode != "standalone":
             print("[ATTENTION] Velopack nécessite le mode --mode standalone.")
         _build_velopack_release(args.icon, dry_run=args.dry_run)
+
+    if args.installer or args.installer_only:
+        if args.mode != "standalone":
+            print("[ATTENTION] L'installeur Inno Setup est configuré pour le mode --mode standalone.")
+        _build_installer(dry_run=args.dry_run)
 
     if not args.dry_run:
         print("\n[SUCCÈS] Build terminé dans :", DIST_DIR)
