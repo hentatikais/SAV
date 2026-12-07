@@ -86,6 +86,13 @@ def migrer_sqlite_vers_turso(
             r[0]
             for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         }
+        # Préserver la clé d'accès DB du serveur cible (sav_parametres.db_sync_token)
+        # pour ne pas invalider le token courant au moment du commit !
+        row_tok = dst.execute(
+            "SELECT valeur FROM sav_parametres WHERE cle = ?", ("db_sync_token",)
+        ).fetchone()
+        remote_db_sync_token = str(row_tok[0]) if row_tok and row_tok[0] else None
+
         dst.execute("PRAGMA foreign_keys = OFF")
         dst.execute("BEGIN")
 
@@ -110,6 +117,12 @@ def migrer_sqlite_vers_turso(
             for i in range(0, len(params_batch), 50):
                 dst.executemany(insert_sql, params_batch[i : i + 50])
             counts[tbl] = len(rows)
+
+        if remote_db_sync_token:
+            dst.execute(
+                "INSERT OR REPLACE INTO sav_parametres (cle, valeur) VALUES (?, ?)",
+                ("db_sync_token", remote_db_sync_token),
+            )
 
         dst.commit()
         dst.execute("PRAGMA foreign_keys = ON")

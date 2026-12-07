@@ -2027,9 +2027,35 @@ def create_mobile_app(
 app = create_mobile_app(enable_windows_notifications=True, enable_stt_preload=True)
 
 
+def _disable_windows_console_quick_edit() -> None:
+    """
+    Désactive le mode QuickEdit de la console Windows (ENABLE_QUICK_EDIT_MODE) pour empêcher
+    qu'un clic accidentel dans la fenêtre serveur ne mette Uvicorn en pause (« Sélection ... »).
+    """
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        std_input_handle = -10
+        enable_quick_edit_mode = 0x0040
+        enable_extended_flags = 0x0080
+        h_in = kernel32.GetStdHandle(std_input_handle)
+        if not h_in or h_in == -1:
+            return
+        mode = ctypes.c_uint32(0)
+        if kernel32.GetConsoleMode(h_in, ctypes.byref(mode)):
+            new_mode = (mode.value & ~enable_quick_edit_mode) | enable_extended_flags
+            kernel32.SetConsoleMode(h_in, new_mode)
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":  # pragma: no cover
     import uvicorn
 
+    _disable_windows_console_quick_edit()
     setup_logging("sav_server", attach_console=True, capture_uvicorn=True)
     # Hard Constraint #9 : écoute STRICTEMENT locale (exposée uniquement via `tailscale serve --bg 8000`)
     uvicorn.run(app, host=BIND_HOST, port=BIND_PORT)

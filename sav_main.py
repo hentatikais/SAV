@@ -667,6 +667,30 @@ class SAVMainWindow(QMainWindow):
             import subprocess
             import urllib.request
 
+            from db_backend import load_db_config
+
+            cfg = load_db_config()
+            remote_url = (cfg.media_server_url or "").strip().rstrip("/")
+            is_remote_client = (
+                cfg.mode_poste == "CLIENT_DISTANT"
+                and bool(remote_url)
+                and "127.0.0.1" not in remote_url
+                and "localhost" not in remote_url
+            )
+            if is_remote_client:
+                online = False
+                try:
+                    with urllib.request.urlopen(f"{remote_url}/api/health", timeout=3.0) as resp:
+                        online = resp.status == 200
+                except Exception:
+                    online = False
+                return {
+                    "online": online,
+                    "tailscale_url": remote_url,
+                    "auto_start": False,
+                    "is_remote_client": True,
+                }
+
             online = False
             try:
                 with urllib.request.urlopen("http://127.0.0.1:8000/api/health", timeout=1.5) as resp:
@@ -688,7 +712,12 @@ class SAVMainWindow(QMainWindow):
                     ts_url = m.group(0).rstrip("/")
             except Exception:
                 pass
-            return {"online": online, "tailscale_url": ts_url, "auto_start": auto_start}
+            return {
+                "online": online,
+                "tailscale_url": ts_url,
+                "auto_start": auto_start,
+                "is_remote_client": False,
+            }
 
         worker = AsyncWorker(_probe)
         worker.signals.finished.connect(self._on_mobile_status_done)
@@ -699,8 +728,9 @@ class SAVMainWindow(QMainWindow):
         lang = get_langue()
         online = bool(res.get("online"))
         ts_url = str(res.get("tailscale_url") or "")
+        is_remote_client = bool(res.get("is_remote_client"))
         self._mobile_web_url = ts_url or "http://127.0.0.1:8000"
-        if not online and res.get("auto_start") and not self._mobile_autostart_attempted:
+        if not is_remote_client and not online and res.get("auto_start") and not self._mobile_autostart_attempted:
             self._mobile_autostart_attempted = True
             if self.start_mobile_server_detached():
                 self.lbl_mobile_status.setText(tr("mobile.auto_starting", lang))
@@ -709,7 +739,7 @@ class SAVMainWindow(QMainWindow):
                 QTimer.singleShot(2500, self._check_mobile_server_async)
                 return
 
-        self.btn_start_mobile_server.setVisible(not online)
+        self.btn_start_mobile_server.setVisible((not online) and (not is_remote_client))
         self.btn_start_mobile_server.setEnabled(True)
         if online and ts_url:
             self.lbl_mobile_status.setText(tr("mobile.ok_ts", lang, url=ts_url))
