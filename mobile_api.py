@@ -21,11 +21,12 @@ import base64
 import contextlib
 import io
 import logging
+import os
 import time
 import uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, AsyncGenerator, Dict, List, Optional
+from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
 import jwt
 from PIL import Image, ImageOps
