@@ -1096,8 +1096,10 @@ class DialogConfigurationSAV(QDialog):
         self.txt_media_server_url = QLineEdit(cfg.media_server_url)
         self.txt_media_server_url.setPlaceholderText("https://pc-serveur.ts.net (ou http://127.0.0.1:8000 en local)")
 
-        self.txt_update_url = QLineEdit(cfg.update_repo_url)
-        self.txt_update_url.setPlaceholderText("https://github.com/<utilisateur>/<depot> (mises à jour auto Velopack)")
+        from app_updater import DEFAULT_UPDATE_REPO_URL
+
+        self.txt_update_url = QLineEdit(cfg.update_repo_url or DEFAULT_UPDATE_REPO_URL)
+        self.txt_update_url.setPlaceholderText(f"{DEFAULT_UPDATE_REPO_URL} (mises à jour auto Velopack)")
 
         from windows_notifications import is_alert_agent_autostart_enabled
 

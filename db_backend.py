@@ -49,7 +49,7 @@ class DBConfig:
     turso_token_dpapi: str = ""
     media_server_url: str = "http://127.0.0.1:8000"
     mode_poste: str = "SERVEUR"  # "SERVEUR" ou "CLIENT_DISTANT"
-    update_repo_url: str = ""  # URL GitHub Releases ou serveur HTTP Velopack
+    update_repo_url: str = "https://github.com/hentatikais/SAV"  # URL GitHub Releases ou serveur HTTP Velopack
 
     def get_turso_token(self) -> str:
         env_tok = os.environ.get("SAV_TURSO_AUTH_TOKEN", "").strip()
@@ -79,7 +79,9 @@ def load_db_config(path: Optional[str | Path] = None) -> DBConfig:
             cfg.turso_token_dpapi = str(raw.get("turso_token_dpapi") or "").strip()
             cfg.media_server_url = str(raw.get("media_server_url") or "http://127.0.0.1:8000").strip().rstrip("/")
             cfg.mode_poste = str(raw.get("mode_poste") or "SERVEUR").strip().upper()
-            cfg.update_repo_url = str(raw.get("update_repo_url") or "").strip().rstrip("/")
+            cfg.update_repo_url = (
+                str(raw.get("update_repo_url") or "https://github.com/hentatikais/SAV").strip().rstrip("/")
+            )
         except Exception:
             pass
     # Surcharge éventuelle par variables d'environnement
