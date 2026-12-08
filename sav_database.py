@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
+import time
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -149,6 +151,9 @@ class SAVDatabase:
     ) -> None:
         self._db_config = db_config
         self.is_turso: bool = bool(db_config is not None and db_config.is_turso())
+        self._cache_lock = threading.Lock()
+        self._ref_cache: Dict[str, Tuple[float, Any]] = {}
+        self._ref_cache_ttl: float = 60.0
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         resolved = self.db_path.resolve()
@@ -171,6 +176,34 @@ class SAVDatabase:
                 return bool(row is not None and str(row["valeur"] or "") == self.SCHEMA_VERSION)
         except Exception:
             return False
+
+    def invalider_cache_referentiels(self, prefix: Optional[str] = None) -> None:
+        """Vide le cache mémoire des référentiels (ou uniquement les clés commençant par `prefix`)."""
+        with self._cache_lock:
+            if not prefix:
+                self._ref_cache.clear()
+            else:
+                for k in [k for k in self._ref_cache if k.startswith(prefix)]:
+                    self._ref_cache.pop(k, None)
+
+    def _cache_get(self, key: str) -> Any:
+        if not self.is_turso:
+            return None
+        with self._cache_lock:
+            item = self._ref_cache.get(key)
+            if item is None:
+                return None
+            exp, val = item
+            if time.monotonic() > exp:
+                self._ref_cache.pop(key, None)
+                return None
+            return val
+
+    def _cache_set(self, key: str, val: Any, ttl: Optional[float] = None) -> None:
+        if not self.is_turso:
+            return
+        with self._cache_lock:
+            self._ref_cache[key] = (time.monotonic() + (ttl or self._ref_cache_ttl), val)
 
     def _mark_schema_version(self) -> None:
         try:
@@ -790,6 +823,10 @@ class SAVDatabase:
         actifs_seulement: bool = True,
         profil: Optional[str] = None,
     ) -> List[SAVAgent]:
+        ckey = f"agents:{int(actifs_seulement)}:{(profil or '').strip().upper()}"
+        cached = self._cache_get(ckey)
+        if cached is not None:
+            return list(cached)
         conds: List[str] = []
         params: List[Any] = []
         if actifs_seulement:
@@ -801,7 +838,7 @@ class SAVDatabase:
         sql = f"SELECT * FROM sav_agents{where} ORDER BY nom_complet"
         with self._connection() as conn:
             rows = conn.execute(sql, params).fetchall()
-        return [
+        res = [
             SAVAgent(
                 id_agent=r["id_agent"],
                 nom_complet=r["nom_complet"],
@@ -813,6 +850,8 @@ class SAVDatabase:
             )
             for r in rows
         ]
+        self._cache_set(ckey, res)
+        return list(res)
 
     def _verifier_unicite_camion_defaut_in_tx(
         self,
@@ -841,6 +880,10 @@ class SAVDatabase:
             )
 
     def lister_chauffeurs(self, actifs_seulement: bool = True) -> List[Dict[str, Any]]:
+        ckey = f"chauffeurs:{int(actifs_seulement)}"
+        cached = self._cache_get(ckey)
+        if cached is not None:
+            return [dict(r) for r in cached]
         sql = (
             "SELECT ch.*, cm.matricule AS camion_matricule, cm.libelle AS camion_libelle "
             "FROM sav_chauffeurs ch "
@@ -854,7 +897,8 @@ class SAVDatabase:
             mat = str(r.get("camion_matricule") or "").strip()
             lib = str(r.get("camion_libelle") or "").strip()
             r["camion_label"] = f"{mat} ({lib})" if (mat and lib) else mat
-        return rows
+        self._cache_set(ckey, rows)
+        return [dict(r) for r in rows]
 
     def get_camion_defaut_chauffeur(self, nom_chauffeur: str) -> Optional[str]:
         """Retourne le libellé formaté (`MATRICULE (Libellé)`) du camion par défaut d'un chauffeur, ou None."""
@@ -922,6 +966,9 @@ class SAVDatabase:
 
     def lister_fournisseurs_connus(self) -> List[str]:
         """Retourne la liste triée des fournisseurs déjà saisis (pour auto-complétion UI)."""
+        cached = self._cache_get("fournisseurs")
+        if cached is not None:
+            return list(cached)
         with self._connection() as conn:
             rows = conn.execute(
                 """
@@ -933,12 +980,20 @@ class SAVDatabase:
                 ORDER BY f COLLATE NOCASE
                 """
             ).fetchall()
-        return [str(r["f"]) for r in rows if r["f"]]
+        res = [str(r["f"]) for r in rows if r["f"]]
+        self._cache_set("fournisseurs", res)
+        return list(res)
 
     def lister_camions(self, actifs_seulement: bool = True) -> List[Dict[str, Any]]:
+        ckey = f"camions:{int(actifs_seulement)}"
+        cached = self._cache_get(ckey)
+        if cached is not None:
+            return [dict(r) for r in cached]
         sql = "SELECT * FROM sav_camions" + (" WHERE actif = 1" if actifs_seulement else "") + " ORDER BY matricule"
         with self._connection() as conn:
-            return [dict(r) for r in conn.execute(sql).fetchall()]
+            rows = [dict(r) for r in conn.execute(sql).fetchall()]
+        self._cache_set(ckey, rows)
+        return [dict(r) for r in rows]
 
     def ajouter_camion(self, matricule: str, libelle: str = "") -> int:
         mat = matricule.strip().upper()
@@ -1421,10 +1476,14 @@ class SAVDatabase:
         }
 
     def lister_constats_rapides(self, actifs_seulement: bool = True) -> List[SAVConstatRapide]:
+        ckey = f"constats:{int(actifs_seulement)}"
+        cached = self._cache_get(ckey)
+        if cached is not None:
+            return list(cached)
         sql = "SELECT * FROM sav_ref_constats_rapides" + (" WHERE actif = 1" if actifs_seulement else "") + " ORDER BY ordre, libelle"
         with self._connection() as conn:
             rows = conn.execute(sql).fetchall()
-        return [
+        res = [
             SAVConstatRapide(
                 id_constat=r["id_constat"],
                 libelle=r["libelle"],
@@ -1433,6 +1492,8 @@ class SAVDatabase:
             )
             for r in rows
         ]
+        self._cache_set(ckey, res)
+        return list(res)
 
     def get_duree_garantie_defaut_mois(self) -> int:
         """Retourne la durée de garantie par défaut configurable (en mois)."""
@@ -4992,10 +5053,15 @@ class SAVDatabase:
 
     def get_langue_interface(self) -> str:
         """Retourne la langue d'interface configurée (`'fr'` ou `'ar'`)."""
+        cached = self._cache_get("langue")
+        if cached is not None:
+            return str(cached)
         with self._connection() as conn:
             row = conn.execute("SELECT valeur FROM sav_parametres WHERE cle = 'langue_interface'").fetchone()
         val = (row["valeur"] if row else "fr").strip().lower()
-        return val if val in ("fr", "ar") else "fr"
+        res = val if val in ("fr", "ar") else "fr"
+        self._cache_set("langue", res)
+        return res
 
     def set_langue_interface(self, lang: str) -> str:
         """Enregistre la langue d'interface (`'fr'` ou `'ar'`) dans `sav_parametres`."""
@@ -5008,6 +5074,7 @@ class SAVDatabase:
                 "ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
                 (norm,),
             )
+        self.invalider_cache_referentiels("langue")
         return norm
 
     def est_parcours_simplifie(self) -> bool:

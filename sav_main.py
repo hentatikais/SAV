@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from PySide6.QtCore import QDate, Qt, QThreadPool, QTimer
+from PySide6.QtCore import QDate, QSettings, Qt, QThreadPool, QTimer
 from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
     QTabWidget,
@@ -198,7 +199,9 @@ class SAVMainWindow(QMainWindow):
 
         self.setWindowTitle(f"Module SAV — {user.nom_complet} ({user.role.value})")
         self.resize(1180, 720)
+        self._pending_update: Optional[Dict[str, Any]] = None
         self._build_ui()
+        self._restore_window_prefs()
         self._apply_theme(dark_mode)
         set_langue(self.db.get_langue_interface())
         self._apply_language()
@@ -208,6 +211,9 @@ class SAVMainWindow(QMainWindow):
         self._mobile_web_url: str = "http://127.0.0.1:8000"
         self._mobile_autostart_attempted: bool = False
         self._check_mobile_server_async(auto_start=True)
+
+        # Vérification silencieuse de mise à jour Velopack (5 s après ouverture, non bloquant)
+        QTimer.singleShot(5000, self._check_updates_async)
 
         # Vérification périodique des alertes (intervalle configurable)
         self._alert_timer = QTimer(self)
@@ -220,6 +226,12 @@ class SAVMainWindow(QMainWindow):
         self._mobile_timer.timeout.connect(self._check_mobile_server_async)
         self._mobile_timer.start(30 * 1000)
 
+        # Synchronisation multi-postes automatique (60 s quand la fenêtre est active)
+        self._auto_refresh_timer = QTimer(self)
+        self._auto_refresh_timer.timeout.connect(self._on_auto_refresh_tick)
+        if self.db.is_turso:
+            self._auto_refresh_timer.start(60 * 1000)
+
     def _build_ui(self) -> None:
         central = QWidget()
         self.setCentralWidget(central)
@@ -230,6 +242,38 @@ class SAVMainWindow(QMainWindow):
         self.lbl_degraded.setObjectName("degradedBanner")
         self.lbl_degraded.setVisible(False)
         root.addWidget(self.lbl_degraded)
+
+        # Bandeau Résilience Réseau (Poste Client Distant hors ligne)
+        self.lbl_net_banner = QLabel("")
+        self.lbl_net_banner.setStyleSheet(
+            "background-color: #FEF3C7; color: #92400E; border: 1px solid #F59E0B; "
+            "border-radius: 6px; padding: 6px 10px; font-weight: 600;"
+        )
+        self.lbl_net_banner.setWordWrap(True)
+        self.lbl_net_banner.setVisible(False)
+        root.addWidget(self.lbl_net_banner)
+
+        # Bandeau Mise à jour automatique Velopack
+        self.update_bar_widget = QWidget()
+        upd_bar = QHBoxLayout(self.update_bar_widget)
+        upd_bar.setContentsMargins(8, 5, 8, 5)
+        self.update_bar_widget.setStyleSheet(
+            "background-color: #DBEAFE; border: 1px solid #3B82F6; border-radius: 6px;"
+        )
+        self.lbl_update_msg = QLabel("")
+        self.lbl_update_msg.setStyleSheet("color: #1E40AF; font-weight: 700; border: none; background: transparent;")
+        self.btn_install_update = QPushButton("⬆ Installer & redémarrer")
+        self.btn_install_update.setStyleSheet("background-color: #2563EB; color: white; padding: 4px 12px;")
+        self.btn_install_update.clicked.connect(self._install_pending_update)
+        btn_dismiss_upd = QPushButton("×")
+        btn_dismiss_upd.setFixedWidth(28)
+        btn_dismiss_upd.setProperty("secondary", True)
+        btn_dismiss_upd.clicked.connect(lambda: self.update_bar_widget.setVisible(False))
+        upd_bar.addWidget(self.lbl_update_msg, 1)
+        upd_bar.addWidget(self.btn_install_update)
+        upd_bar.addWidget(btn_dismiss_upd)
+        self.update_bar_widget.setVisible(False)
+        root.addWidget(self.update_bar_widget)
 
         # Bandeau Alertes SAV (BR non effectué, retard réparation, retard livraison)
         self.alert_bar_widget = QWidget()
@@ -307,6 +351,11 @@ class SAVMainWindow(QMainWindow):
         self.btn_new.clicked.connect(self._open_new_reclamation)
         self.btn_new.setVisible(can_create)
 
+        self.btn_alertes_badge = QPushButton("🔔 Alertes (0)")
+        self.btn_alertes_badge.setProperty("secondary", True)
+        self.btn_alertes_badge.setToolTip("Afficher les alertes SAV actives")
+        self.btn_alertes_badge.clicked.connect(self._open_alertes_dialog)
+
         self.btn_config = QPushButton("⚙ Configuration")
         self.btn_config.setProperty("secondary", True)
         self.btn_config.clicked.connect(self._open_configuration)
@@ -317,10 +366,15 @@ class SAVMainWindow(QMainWindow):
         self.btn_lang.setToolTip("Basculer la langue Français / Arabe (RTL)")
         self.btn_lang.clicked.connect(self._toggle_language)
 
+        # Raccourcis clavier productivité (Ctrl+F recherche, F5 actualiser)
+        QShortcut(QKeySequence("Ctrl+F"), self, self._focus_search)
+        QShortcut(QKeySequence("F5"), self, self._force_refresh_all)
+
         bar.addWidget(self.txt_search, 2)
         bar.addWidget(self.cmb_statut_filter, 1)
         bar.addWidget(self.btn_fast)
         bar.addWidget(self.btn_new)
+        bar.addWidget(self.btn_alertes_badge)
         bar.addWidget(self.btn_config)
         bar.addWidget(self.btn_lang)
         dossiers_lay.addLayout(bar)
@@ -388,6 +442,9 @@ class SAVMainWindow(QMainWindow):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.itemDoubleClicked.connect(self._open_transition_wizard)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._on_table_context_menu)
+        QShortcut(QKeySequence(Qt.Key.Key_Return), self.table, self._open_transition_wizard)
         dossiers_lay.addWidget(self.table, 1)
 
         # Pied de tableau : Wizard + Pagination complète
@@ -433,8 +490,14 @@ class SAVMainWindow(QMainWindow):
         self.btn_copy_mobile_url.setProperty("secondary", True)
         self.btn_copy_mobile_url.setStyleSheet("padding: 2px 10px;")
         self.btn_copy_mobile_url.clicked.connect(self._copy_mobile_url)
+        from app_updater import APP_VERSION
+
+        mode_lbl = "Client Distant" if self.db.is_turso else "Serveur Local"
+        self.lbl_app_version = QLabel(f"v{APP_VERSION} · {mode_lbl}")
+        self.lbl_app_version.setStyleSheet("padding: 2px 8px; color: #64748B; font-size: 8.5pt;")
         sb = self.statusBar()
         if sb is not None:
+            sb.addPermanentWidget(self.lbl_app_version)
             sb.addPermanentWidget(self.lbl_mobile_status)
             sb.addPermanentWidget(self.btn_start_mobile_server)
             sb.addPermanentWidget(self.btn_copy_mobile_url)
@@ -853,7 +916,17 @@ class SAVMainWindow(QMainWindow):
     def _on_db_error(self, exc: Exception) -> None:
         if len(self._active_workers) > 20:
             self._active_workers.clear()
-        QMessageBox.critical(self, "Erreur DB", str(exc))
+        msg = str(exc)
+        low = msg.lower()
+        if self.db.is_turso and any(
+            k in low for k in ("turso", "timed out", "timeout", "502", "503", "504", "urlopen", "getaddrinfo", "connection")
+        ):
+            self.lbl_net_banner.setText(
+                f"⚠ Serveur SAV distant temporairement injoignable — reconnexion automatique... ({msg[:110]})"
+            )
+            self.lbl_net_banner.setVisible(True)
+            return
+        QMessageBox.critical(self, "Erreur DB", msg)
 
     def _refresh_dossiers_async(self) -> None:
         flt = self._current_filter_kwargs()
@@ -877,6 +950,8 @@ class SAVMainWindow(QMainWindow):
     def _on_dossiers_page_loaded(self, payload: Dict[str, Any]) -> None:
         if len(self._active_workers) > 20:
             self._active_workers.clear()
+        if self.lbl_net_banner.isVisible():
+            self.lbl_net_banner.setVisible(False)
         self._page_courante = int(payload["page"])
         self._total_dossiers_filtres = int(payload["total"])
         total_pages = int(payload["total_pages"])
@@ -994,6 +1069,14 @@ class SAVMainWindow(QMainWindow):
     def _on_alertes_loaded(self, alertes: List[Dict[str, Any]]) -> None:
         self._alertes_cache = alertes
         self._alertes_by_id = {int(a["id_reclamation"]): a for a in alertes}
+        n_al = len(alertes)
+        self.btn_alertes_badge.setText(f"🔔 Alertes ({n_al})")
+        if n_al > 0:
+            self.btn_alertes_badge.setStyleSheet(
+                "background-color: #FEE2E2; color: #991B1B; border: 1px solid #EF4444; font-weight: 700;"
+            )
+        else:
+            self.btn_alertes_badge.setStyleSheet("")
         if not alertes:
             self.alert_bar_widget.setVisible(False)
         else:
@@ -1184,6 +1267,7 @@ class SAVMainWindow(QMainWindow):
             parent=self,
         )
         dlg.exec()
+        self.db.invalider_cache_referentiels()
         if dlg.new_gateway is not None:
             self.erp = dlg.new_gateway
             self._check_erp_health_async()
@@ -1267,6 +1351,134 @@ class SAVMainWindow(QMainWindow):
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._handle_creation_dialog_outputs(dlg)
+
+
+    def _restore_window_prefs(self) -> None:
+        try:
+            st = QSettings("MeublesCinqEtoiles", "ModuleSAV")
+            geom = st.value("main_window/geometry")
+            if geom is not None:
+                self.restoreGeometry(geom)
+        except Exception:
+            pass
+
+    def closeEvent(self, event: Any) -> None:
+        try:
+            st = QSettings("MeublesCinqEtoiles", "ModuleSAV")
+            st.setValue("main_window/geometry", self.saveGeometry())
+        except Exception:
+            pass
+        super().closeEvent(event)
+
+    def _focus_search(self) -> None:
+        self.main_tabs.setCurrentIndex(0)
+        self.txt_search.setFocus()
+        self.txt_search.selectAll()
+
+    def _force_refresh_all(self) -> None:
+        self.db.invalider_cache_referentiels()
+        self._reload_agent_filter_combo()
+        self._refresh_dossiers_async()
+        self._refresh_alertes_async()
+
+    def _on_auto_refresh_tick(self) -> None:
+        if not self.isVisible() or not self.isActiveWindow():
+            return
+        if QApplication.activeModalWidget() is not None:
+            return
+        if self.main_tabs.currentIndex() == 0:
+            self._refresh_dossiers_async()
+
+    def _check_updates_async(self) -> None:
+        def _probe() -> Dict[str, Any]:
+            from app_updater import check_for_updates_sync
+
+            return check_for_updates_sync()
+
+        worker = AsyncWorker(_probe)
+        self._active_workers.add(worker)
+        worker.signals.finished.connect(self._on_updates_checked)
+        self.pool.start(worker)
+
+    def _on_updates_checked(self, res: Dict[str, Any]) -> None:
+        if res.get("available") and res.get("manager") and res.get("update_info"):
+            self._pending_update = res
+            self.lbl_update_msg.setText(f"⬆️ {res.get('message') or 'Nouvelle mise à jour disponible.'}")
+            self.update_bar_widget.setVisible(True)
+
+    def _install_pending_update(self) -> None:
+        if not self._pending_update:
+            return
+        from app_updater import download_and_apply_update
+
+        self.btn_install_update.setEnabled(False)
+        self.btn_install_update.setText("Téléchargement...")
+        try:
+            download_and_apply_update(self._pending_update["manager"], self._pending_update["update_info"])
+        except Exception as exc:
+            self.btn_install_update.setEnabled(True)
+            self.btn_install_update.setText("⬆ Installer & redémarrer")
+            QMessageBox.critical(self, "Erreur mise à jour", str(exc))
+
+    def _on_table_context_menu(self, pos: Any) -> None:
+        idx = self.table.indexAt(pos)
+        if not idx.isValid():
+            return
+        row_i = idx.row()
+        if row_i < 0 or row_i >= len(self._rows_cache):
+            return
+        self.table.selectRow(row_i)
+        row_data = self._rows_cache[row_i]
+        rec_id = int(row_data["id_reclamation"])
+        num_dossier = str(row_data.get("numero_dossier") or "")
+        tel = str(row_data.get("telephone") or "").strip()
+        statut_val = str(row_data.get("statut_global") or "")
+
+        from ui.tray_alert_agent import execute_quick_alert_action, generer_pdf_dossier_rapide, get_quick_action_spec
+        from ui.dialog_pdf_preview import DialogApercuImpressionPDF
+
+        menu = QMenu(self)
+        act_wiz = menu.addAction("➡ Ouvrir le Wizard du dossier")
+        spec = get_quick_action_spec(statut_val)
+        act_quick = menu.addAction(spec.label) if spec.kind == "transition" else None
+        act_pdf = menu.addAction("🖨 Aperçu / Imprimer PDF du dossier")
+        menu.addSeparator()
+        act_copy_num = menu.addAction(f"📋 Copier N° {num_dossier}")
+        act_copy_tel = menu.addAction(f"📞 Copier Tél ({tel})") if tel else None
+
+        chosen = menu.exec(self.table.viewport().mapToGlobal(pos))
+        if chosen is None:
+            return
+        if chosen == act_wiz:
+            self._open_transition_wizard()
+        elif act_quick is not None and chosen == act_quick:
+            try:
+                res = execute_quick_alert_action(self.db, rec_id, self.user, generate_pdf=False)
+                sb = self.statusBar()
+                if sb is not None:
+                    sb.showMessage(f"✅ {res['message']}", 4000)
+                self._refresh_dossiers_async()
+                self._refresh_alertes_async()
+            except Exception as exc:
+                QMessageBox.warning(self, "Action rapide", str(exc))
+        elif chosen == act_pdf:
+            try:
+                rec = self.db.get_reclamation(rec_id)
+                if rec is not None:
+                    pdf_p, title = generer_pdf_dossier_rapide(
+                        self.db, rec, utilisateur=self.user.login, doc_kind=spec.doc_kind
+                    )
+                    DialogApercuImpressionPDF(pdf_p, titre=title, parent=self).exec()
+            except Exception as exc:
+                QMessageBox.critical(self, "Erreur impression PDF", str(exc))
+        elif chosen == act_copy_num:
+            cb = QApplication.clipboard()
+            if cb is not None:
+                cb.setText(num_dossier)
+        elif act_copy_tel is not None and chosen == act_copy_tel:
+            cb = QApplication.clipboard()
+            if cb is not None:
+                cb.setText(tel)
 
 
 def _velopack_workdir_marker() -> Optional[Path]:

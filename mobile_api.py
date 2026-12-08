@@ -33,6 +33,7 @@ from PIL import Image, ImageOps
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import BaseRoute, Mount, Route
@@ -2019,7 +2020,10 @@ def create_mobile_app(
     starlette_app = Starlette(
         routes=routes,
         lifespan=lifespan,
-        middleware=[Middleware(_RequestLoggingMiddleware)],
+        middleware=[
+            Middleware(GZipMiddleware, minimum_size=1024),
+            Middleware(_RequestLoggingMiddleware),
+        ],
     )
     starlette_app.state.alert_notifier = notifier
     return starlette_app

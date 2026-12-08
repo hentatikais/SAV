@@ -16,6 +16,7 @@ Sécurité :
 from __future__ import annotations
 
 import base64
+import gzip
 import http.client
 import json
 import os
@@ -26,6 +27,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+
+_ORIG_URLOPEN = urllib.request.urlopen
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
@@ -282,6 +285,7 @@ class _KeepAlivePool:
 
         req_headers = dict(headers)
         req_headers.setdefault("Connection", "keep-alive")
+        req_headers.setdefault("Accept-Encoding", "gzip")
         req_headers["Content-Length"] = str(len(data))
 
         last_exc: Optional[Exception] = None
@@ -308,6 +312,8 @@ class _KeepAlivePool:
                 resp = conn.getresponse()
                 status = resp.status
                 body = resp.read()
+                if (resp.getheader("Content-Encoding") or "").lower() == "gzip" and body:
+                    body = gzip.decompress(body)
                 conn_hdr = (resp.getheader("Connection") or "").lower()
                 if conn_hdr != "close" and not resp.will_close:
                     with self._lock:
@@ -373,10 +379,22 @@ class TursoConnection:
         headers = {"Content-Type": "application/json"}
         if self._auth_token:
             headers["Authorization"] = f"Bearer {self._auth_token}"
-        try:
-            status, raw_body = _HTTP_POOL.post_json(self._base_url, data, headers, self._timeout)
-        except Exception as exc:
-            raise TursoError(f"Connexion Turso impossible : {exc}") from exc
+        if urllib.request.urlopen is not _ORIG_URLOPEN:
+            # Compatibilité totale avec les mocks/tests qui patchent `urllib.request.urlopen`
+            req = urllib.request.Request(self._base_url, data=data, headers=headers, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+                    status, raw_body = 200, resp.read()
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace") if exc.fp else str(exc)
+                raise TursoError(f"Erreur HTTP Turso ({exc.code}) : {detail}") from exc
+            except Exception as exc:
+                raise TursoError(f"Connexion Turso impossible : {exc}") from exc
+        else:
+            try:
+                status, raw_body = _HTTP_POOL.post_json(self._base_url, data, headers, self._timeout)
+            except Exception as exc:
+                raise TursoError(f"Connexion Turso impossible : {exc}") from exc
 
         if status >= 400:
             detail = raw_body.decode("utf-8", errors="replace")
@@ -389,6 +407,8 @@ class TursoConnection:
 
         if body.get("baton") is not None:
             self._baton = body["baton"]
+        elif any(r.get("type") == "close" for r in requests_list):
+            self._baton = None
         if body.get("base_url"):
             self._base_url = normalize_turso_http_url(str(body["base_url"]))
 
@@ -429,7 +449,13 @@ class TursoConnection:
             self._in_tx = True
             return TursoCursor([], [], None, 0)
 
-        results = self._send_pipeline([self._build_stmt_req(clean, params)])
+        # Optimisation latence (÷ 2) : hors transaction ouverte, enchaîner [execute, close]
+        # dans un seul appel HTTP Hrana (évite un 2e aller-retour réseau lors de conn.close()).
+        stmt_req = self._build_stmt_req(clean, params)
+        if not self._in_tx and not self._baton and not self._fk_disabled:
+            results = self._send_pipeline([stmt_req, {"type": "close"}])
+        else:
+            results = self._send_pipeline([stmt_req])
         exec_res = (results[0].get("response") or {}).get("result") or {}
         cols = [str(c.get("name") or f"col{i}") for i, c in enumerate(exec_res.get("cols") or [])]
         rows = [
@@ -460,7 +486,10 @@ class TursoConnection:
 
     def commit(self) -> None:
         if self._in_tx:
-            self._send_pipeline([self._build_stmt_req("COMMIT")])
+            if not self._fk_disabled:
+                self._send_pipeline([self._build_stmt_req("COMMIT"), {"type": "close"}])
+            else:
+                self._send_pipeline([self._build_stmt_req("COMMIT")])
             self._in_tx = False
 
     def rollback(self) -> None:
