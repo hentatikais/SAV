@@ -95,13 +95,17 @@ def install_windows_service(
     _run_sc(["delete", service_name])
 
     binpath = build_service_binpath(exe, wd)
+    # Important : sc.exe exige que chaque `cle=` et sa valeur soient deux arguments séparés !
     rc, out = _run_sc(
         [
             "create",
             service_name,
-            f"binPath= {binpath}",
-            "start= auto",
-            f"DisplayName= {SERVICE_DISPLAY_NAME}",
+            "binPath=",
+            binpath,
+            "start=",
+            "auto",
+            "DisplayName=",
+            SERVICE_DISPLAY_NAME,
         ]
     )
     if rc != 0:
@@ -113,8 +117,10 @@ def install_windows_service(
         [
             "failure",
             service_name,
-            "reset= 86400",
-            "actions= restart/5000/restart/15000/restart/30000",
+            "reset=",
+            "86400",
+            "actions=",
+            "restart/5000/restart/15000/restart/30000",
         ]
     )
 
