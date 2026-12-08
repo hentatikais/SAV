@@ -7,7 +7,7 @@
 #define MyAppName "Module SAV — Meubles Cinq Étoiles"
 #define MyAppShortName "Module SAV"
 #ifndef MyAppVersion
-#define MyAppVersion "0.1.0-alpha.1"
+#define MyAppVersion "0.1.0-beta.1"
 #endif
 #define MyAppPublisher "MEUBLES CINQ ETOILES"
 #define MyDesktopExe "desktop\sav_main.dist\SAV_Desktop.exe"

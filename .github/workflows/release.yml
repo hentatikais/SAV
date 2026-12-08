@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Numéro de version SemVer (ex: 0.1.0-alpha.6)"
+        description: "Numéro de version SemVer (ex: 0.1.0-beta.1)"
         required: false
-        default: "0.1.0-alpha.6"
+        default: "0.1.0-beta.1"
       target:
         description: "Cible de compilation (all = Desktop + Serveur Mobile + Inno Setup, desktop = Velopack Desktop seul)"
         required: false
@@ -44,7 +44,7 @@ jobs:
             $buildMobile = "true"
           } else {
             $ver = "${{ inputs.version }}".Trim().TrimStart("v")
-            if (-not $ver) { $ver = "0.1.0-alpha.6" }
+            if (-not $ver) { $ver = "0.1.0-beta.1" }
             $tag = "v$ver"
             $buildMobile = if ("${{ inputs.target }}" -eq "desktop") { "false" } else { "true" }
           }

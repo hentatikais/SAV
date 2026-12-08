@@ -42,7 +42,7 @@ TAILSCALE_DOWNLOAD_URL = "https://pkgs.tailscale.com/stable/tailscale-setup-late
 COMPANY_NAME = "MEUBLES CINQ ETOILES"
 PRODUCT_NAME = "Module SAV"
 VELOPACK_APP_ID = "MeublesCinqEtoiles.SAV"
-INSTALLER_VERSION = os.environ.get("SAV_RELEASE_VERSION", "").strip().lstrip("v") or "0.1.0-alpha.1"
+INSTALLER_VERSION = os.environ.get("SAV_RELEASE_VERSION", "").strip().lstrip("v") or "0.1.0-beta.1"
 # Windows PE file-version / product-version exige 4 entiers (ex: 0.1.0-alpha.1 -> 0.1.0.0)
 _NUMERIC_VERSION = INSTALLER_VERSION.split("-", 1)[0].split("+", 1)[0]
 APP_VERSION = f"{_NUMERIC_VERSION}.0" if _NUMERIC_VERSION.count(".") == 2 else _NUMERIC_VERSION
