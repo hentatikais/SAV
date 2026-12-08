@@ -194,7 +194,8 @@ def build_mobile_cmd(
             "--include-module=uvicorn.lifespan.on",
             "--include-module=uvicorn.lifespan.off",
             "--include-module=python_multipart",
-            # Modules i18n, backend Turso Cloud, Service Windows natif, notifications serveur et Arabe RTL
+            # Modules i18n, backend Turso Cloud, Service Windows natif, API mobile et Arabe RTL
+            "--include-module=mobile_api",
             "--include-module=i18n",
             "--include-module=db_backend",
             "--include-module=win_service",
@@ -227,7 +228,7 @@ def build_mobile_cmd(
             "--nofollow-import-to=tkinter",
             "--nofollow-import-to=matplotlib",
             "--nofollow-import-to=scipy",
-            str(ROOT_DIR / "mobile_api.py"),
+            str(ROOT_DIR / "mobile_server_entry.py"),
         ]
     )
     return cmd
@@ -542,6 +543,13 @@ def main(argv: Optional[List[str]] = None) -> None:
                 label="Serveur Mobile PWA (SAV_Serveur_Mobile.exe)",
                 dry_run=args.dry_run,
             )
+            if not args.dry_run and args.mode == "standalone":
+                src_dist = DIST_DIR / "mobile" / "mobile_server_entry.dist"
+                dst_dist = DIST_DIR / "mobile" / "mobile_api.dist"
+                if src_dist.is_dir():
+                    if dst_dist.exists():
+                        shutil.rmtree(dst_dist)
+                    src_dist.rename(dst_dist)
 
         if not args.dry_run:
             _prepare_dist_helpers(args.mode, args.target)

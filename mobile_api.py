@@ -2070,7 +2070,7 @@ def _disable_windows_console_quick_edit() -> None:
         pass
 
 
-if __name__ != "__main__":
+if __name__ != "__main__" and os.environ.get("SAV_MOBILE_LAZY_APP") != "1":
     app = create_mobile_app(enable_windows_notifications=True, enable_stt_preload=True)
 
 
@@ -2113,26 +2113,41 @@ if __name__ == "__main__":  # pragma: no cover
         _disable_windows_console_quick_edit()
 
     setup_logging("sav_server", attach_console=has_console, capture_uvicorn=True)
-    app = create_mobile_app(
-        enable_windows_notifications=(not is_service_mode),
-        enable_stt_preload=True,
-    )
+    srv_log = logging.getLogger("sav.server")
 
     if is_service_mode:
         from win_service import run_as_windows_service
 
-        uv_config = uvicorn.Config(app, host=BIND_HOST, port=BIND_PORT, log_config=None)
-        uv_server = uvicorn.Server(uv_config)
-        # En Service Windows, l'arrêt est piloté par le SCM (pas par SIGINT/SIGTERM console)
-        uv_server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
+        uv_holder: Dict[str, Any] = {"server": None}
 
         def _start_srv() -> None:
-            uv_server.run()
+            try:
+                srv_log.info("Initialisation Service Windows SAV (workdir=%s)...", Path.cwd())
+                srv_app = create_mobile_app(
+                    enable_windows_notifications=False,
+                    enable_stt_preload=True,
+                )
+                uv_config = uvicorn.Config(srv_app, host=BIND_HOST, port=BIND_PORT, log_config=None)
+                uv_server = uvicorn.Server(uv_config)
+                # En Service Windows, l'arrêt est piloté par le SCM (pas par SIGINT/SIGTERM console)
+                uv_server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
+                uv_holder["server"] = uv_server
+                uv_server.run()
+            except BaseException:
+                srv_log.exception("Échec fatal au démarrage du Service Windows SAV.")
+                raise
 
         def _stop_srv() -> None:
-            uv_server.should_exit = True
+            srv = uv_holder.get("server")
+            if srv is not None:
+                srv.should_exit = True
 
         raise SystemExit(run_as_windows_service(_start_srv, _stop_srv))
+
+    app = create_mobile_app(
+        enable_windows_notifications=True,
+        enable_stt_preload=True,
+    )
 
     # Hard Constraint #9 : écoute STRICTEMENT locale (exposée uniquement via `tailscale serve --bg 8000`)
     # log_config=None évite le crash `NoneType.isatty()` d'Uvicorn lorsque compilé sans console (--windows-console-mode=disable)
