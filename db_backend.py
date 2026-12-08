@@ -16,10 +16,14 @@ Sécurité :
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import sqlite3
+import ssl
+import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -243,10 +247,112 @@ class TursoCursor:
         return iter(self.fetchall())
 
 
+class _KeepAlivePool:
+    """
+    Pool thread-safe de connexions HTTP/HTTPS Keep-Alive (`http.client`) réutilisant
+    les sockets TCP et les sessions TLS entre requêtes Hrana v2 (division par ~10 de la latence).
+    """
+
+    def __init__(self, max_per_host: int = 8) -> None:
+        self._lock = threading.Lock()
+        self._pools: Dict[Tuple[str, str, int], List[http.client.HTTPConnection]] = {}
+        self._max_per_host = max_per_host
+        self._ssl_ctx = ssl.create_default_context()
+
+    def _make_conn(self, scheme: str, host: str, port: int, timeout: float) -> http.client.HTTPConnection:
+        if scheme == "https":
+            return http.client.HTTPSConnection(host, port, timeout=timeout, context=self._ssl_ctx)
+        return http.client.HTTPConnection(host, port, timeout=timeout)
+
+    def post_json(
+        self,
+        url: str,
+        data: bytes,
+        headers: Dict[str, str],
+        timeout: float,
+    ) -> Tuple[int, bytes]:
+        parsed = urllib.parse.urlsplit(url)
+        scheme = parsed.scheme.lower() or "https"
+        host = parsed.hostname or ""
+        port = parsed.port or (443 if scheme == "https" else 80)
+        path = parsed.path or "/"
+        if parsed.query:
+            path = f"{path}?{parsed.query}"
+        key = (scheme, host, port)
+
+        req_headers = dict(headers)
+        req_headers.setdefault("Connection", "keep-alive")
+        req_headers["Content-Length"] = str(len(data))
+
+        last_exc: Optional[Exception] = None
+        for attempt in range(2):
+            conn: Optional[http.client.HTTPConnection] = None
+            reused = False
+            with self._lock:
+                bucket = self._pools.get(key)
+                if bucket:
+                    conn = bucket.pop()
+                    reused = True
+            if conn is None:
+                conn = self._make_conn(scheme, host, port, timeout)
+            else:
+                conn.timeout = timeout
+                if conn.sock is not None:
+                    try:
+                        conn.sock.settimeout(timeout)
+                    except OSError:
+                        pass
+
+            try:
+                conn.request("POST", path, body=data, headers=req_headers)
+                resp = conn.getresponse()
+                status = resp.status
+                body = resp.read()
+                conn_hdr = (resp.getheader("Connection") or "").lower()
+                if conn_hdr != "close" and not resp.will_close:
+                    with self._lock:
+                        bucket = self._pools.setdefault(key, [])
+                        if len(bucket) < self._max_per_host:
+                            bucket.append(conn)
+                        else:
+                            conn.close()
+                else:
+                    conn.close()
+                return status, body
+            except (
+                http.client.RemoteDisconnected,
+                http.client.BadStatusLine,
+                http.client.CannotSendRequest,
+                http.client.ResponseNotReady,
+                ConnectionResetError,
+                BrokenPipeError,
+            ) as exc:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                last_exc = exc
+                if reused and attempt == 0:
+                    # Socket Keep-Alive fermé par le serveur pendant l'inactivité : reconnexion transparente
+                    continue
+                raise
+            except Exception:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                raise
+        raise last_exc or RuntimeError("Échec connexion HTTP Keep-Alive.")
+
+
+_HTTP_POOL = _KeepAlivePool()
+
+
 class TursoConnection:
     """
     Connexion DB-API compatible `sqlite3.Connection` sur Turso Cloud / libSQL via Hrana v2 HTTPS.
-    Gère le `baton` de session Hrana pour les transactions multi-requêtes (`BEGIN`/`COMMIT`/`ROLLBACK`).
+    Réutilise un pool HTTPS Keep-Alive (`_HTTP_POOL`) et gère le `baton` de session Hrana
+    pour les transactions multi-requêtes (`BEGIN`/`COMMIT`/`ROLLBACK`).
     """
 
     def __init__(self, url: str, auth_token: str, timeout: float = 15.0) -> None:
@@ -256,6 +362,7 @@ class TursoConnection:
         self._timeout = float(timeout)
         self._baton: Optional[str] = None
         self._in_tx: bool = False
+        self._fk_disabled: bool = False
         self.row_factory: Any = None  # conservé pour compatibilité API
 
     def _send_pipeline(self, requests_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -266,15 +373,19 @@ class TursoConnection:
         headers = {"Content-Type": "application/json"}
         if self._auth_token:
             headers["Authorization"] = f"Bearer {self._auth_token}"
-        req = urllib.request.Request(self._base_url, data=data, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace") if exc.fp else str(exc)
-            raise TursoError(f"Erreur HTTP Turso ({exc.code}) : {detail}") from exc
+            status, raw_body = _HTTP_POOL.post_json(self._base_url, data, headers, self._timeout)
         except Exception as exc:
             raise TursoError(f"Connexion Turso impossible : {exc}") from exc
+
+        if status >= 400:
+            detail = raw_body.decode("utf-8", errors="replace")
+            raise TursoError(f"Erreur HTTP Turso ({status}) : {detail}")
+
+        try:
+            body = json.loads(raw_body.decode("utf-8"))
+        except Exception as exc:
+            raise TursoError(f"Réponse JSON Turso invalide : {exc}") from exc
 
         if body.get("baton") is not None:
             self._baton = body["baton"]
@@ -304,6 +415,13 @@ class TursoConnection:
         # PRAGMA journal_mode = WAL n'a pas de sens sur une connexion distante Turso
         if upper.startswith("PRAGMA JOURNAL_MODE"):
             return TursoCursor([], [], None, 0)
+        # PRAGMA foreign_keys = ON est déjà actif par défaut côté serveur Hrana : éviter 1 aller-retour inutile
+        if upper.replace(" ", "") == "PRAGMAFOREIGN_KEYS=ON" and not self._fk_disabled:
+            return TursoCursor([], [], None, 0)
+        if upper.replace(" ", "") == "PRAGMAFOREIGN_KEYS=OFF":
+            self._fk_disabled = True
+        elif upper.replace(" ", "") == "PRAGMAFOREIGN_KEYS=ON":
+            self._fk_disabled = False
         if upper.startswith("BEGIN"):
             if self._in_tx:
                 return TursoCursor([], [], None, 0)
