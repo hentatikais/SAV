@@ -139,6 +139,8 @@ class SAVDatabase:
       - Turso Cloud / libSQL multi-utilisateurs via `db_backend.py` (Hrana v2 HTTPS).
     """
 
+    SCHEMA_VERSION = "2026.12.08"
+
     def __init__(
         self,
         db_path: str | Path = "data/sav.db",
@@ -151,9 +153,34 @@ class SAVDatabase:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         resolved = self.db_path.resolve()
         self.media_dir = (resolved.parent.parent / "media") if resolved.parent.name == "data" else (resolved.parent / "media")
+        if self.is_turso and self._remote_schema_is_current():
+            return
         self._init_schema()
         self._seed_reference_data()
         self._normaliser_chemins_medias()
+        self._mark_schema_version()
+
+    def _remote_schema_is_current(self) -> bool:
+        """Vérifie en 1 seule requête HTTPS si le schéma distant est déjà à jour (démarrage < 1 s)."""
+        try:
+            with self._connection() as conn:
+                row = conn.execute(
+                    "SELECT valeur FROM sav_parametres WHERE cle = ?",
+                    ("schema_version",),
+                ).fetchone()
+                return bool(row is not None and str(row["valeur"] or "") == self.SCHEMA_VERSION)
+        except Exception:
+            return False
+
+    def _mark_schema_version(self) -> None:
+        try:
+            with self._connection() as conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO sav_parametres (cle, valeur) VALUES (?, ?)",
+                    ("schema_version", self.SCHEMA_VERSION),
+                )
+        except Exception:
+            pass
 
     @classmethod
     def from_config(cls, config_path: Optional[str | Path] = None) -> "SAVDatabase":

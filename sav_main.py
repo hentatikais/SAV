@@ -1374,7 +1374,18 @@ def main() -> int:
     dark = detect_windows_dark_mode()
     app.setStyleSheet(get_stylesheet(dark))
 
-    db = SAVDatabase.from_config()
+    try:
+        db = SAVDatabase.from_config()
+    except Exception as exc:
+        logger.exception("Impossible de se connecter à la base SAV au démarrage.")
+        QMessageBox.critical(
+            None,
+            "Serveur SAV inaccessible",
+            f"Impossible de joindre la base SAV configurée :\n{exc}\n\n"
+            "Vérifiez que Tailscale est connecté et que le service SAV_Serveur_Mobile_MCE "
+            "tourne sur le PC Serveur, puis relancez l'application.",
+        )
+        return 1
     set_langue(db.get_langue_interface())
     install_auto_translator(app)
     # Sauvegarde quotidienne automatique à chaud (WAL-safe) dans data/backups/ (SQLite local uniquement)
