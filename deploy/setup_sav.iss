@@ -183,12 +183,18 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   SecretFile: String;
+  ResultCode: Integer;
 begin
-  if (CurStep = ssInstall) and (ErpPage.Values[3] <> '') then
+  if CurStep = ssInstall then
   begin
-    SecretFile := GetSecretTempFile();
-    ForceDirectories(ExtractFileDir(SecretFile));
-    SaveStringToFile(SecretFile, ErpPage.Values[3], False);
+    { Arrêter le Service Windows SAV s'il tourne déjà pour éviter tout verrou de fichier }
+    Exec('sc.exe', 'stop SAV_Serveur_Mobile_MCE', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    if ErpPage.Values[3] <> '' then
+    begin
+      SecretFile := GetSecretTempFile();
+      ForceDirectories(ExtractFileDir(SecretFile));
+      SaveStringToFile(SecretFile, ErpPage.Values[3], False);
+    end;
   end;
 end;
 

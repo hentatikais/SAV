@@ -145,6 +145,7 @@ def build_desktop_cmd(
             # openpyxl, pyqtgraph, numpy, bcrypt, jwt, qrcode, PIL) sont suivis statiquement par Nuitka.
             "--nofollow-import-to=pytest",
             "--nofollow-import-to=tests",
+            "--nofollow-import-to=cryptography",
             "--nofollow-import-to=mobile_api",
             "--nofollow-import-to=uvicorn",
             "--nofollow-import-to=starlette",
@@ -235,6 +236,7 @@ def build_mobile_cmd(
             "--nofollow-import-to=numpy.f2py",
             "--nofollow-import-to=pytest",
             "--nofollow-import-to=tests",
+            "--nofollow-import-to=cryptography",
             "--nofollow-import-to=tkinter",
             "--nofollow-import-to=huggingface_hub.commands",
             "--nofollow-import-to=onnxruntime.tools",
