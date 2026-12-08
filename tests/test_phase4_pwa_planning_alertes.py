@@ -356,7 +356,7 @@ def test_pwa_fichiers_statiques_offline_et_dom_ids() -> None:
     for token in ("sav_offline_db", "postJsonOrQueue(", "enqueueOffline(", "flushOfflineQueue(", "BarcodeDetector", "/enlevement", "/livraison", "/pointage-atelier"):
         assert token in js, f"Élément PWA manquant dans app.js : {token}"
 
-    assert "sav-pwa-v14" in sw
+    assert "sav-pwa-v15" in sw
     assert 'data-filter="HISTORIQUE"' in html
     assert "/api/visites/historique" in js
     assert (root / "icon-192.png").exists() and (root / "icon-512.png").exists()

@@ -1,4 +1,4 @@
-const CACHE_NAME = "sav-pwa-v14";
+const CACHE_NAME = "sav-pwa-v15";
 const SHELL_ASSETS = ["/", "/index.html", "/i18n.js", "/app.js", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -17,11 +17,24 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
+// Stale-While-Revalidate pour l'app shell (0 ms depuis le cache + mise à jour silencieuse en arrière-plan)
 self.addEventListener("fetch", (event) => {
-  if (event.request.url.includes("/api/")) {
+  if (event.request.method !== "GET" || event.request.url.includes("/api/")) {
     return;
   }
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(event.request).then((cached) => {
+        const netPromise = fetch(event.request)
+          .then((resp) => {
+            if (resp && resp.status === 200 && resp.type === "basic") {
+              cache.put(event.request, resp.clone());
+            }
+            return resp;
+          })
+          .catch(() => cached);
+        return cached || netPromise;
+      })
+    )
   );
 });

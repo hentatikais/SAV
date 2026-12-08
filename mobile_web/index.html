@@ -16,11 +16,11 @@
   <style>
     :root { --bg:#0F172A; --card:#1E293B; --accent:#2563EB; --ok:#16A34A; --warn:#D97706; --danger:#DC2626; --cyan:#0284C7; --text:#F8FAFC; --muted:#94A3B8; }
     * { box-sizing:border-box; font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { margin:0; background:var(--bg); color:var(--text); padding:12px; }
+    body { margin:0; background:var(--bg); color:var(--text); padding:12px 12px calc(18px + env(safe-area-inset-bottom, 0px)) 12px; -webkit-tap-highlight-color:transparent; }
     h1, h2, h3 { margin:0 0 10px 0; }
     .hidden { display:none !important; }
     .card { background:var(--card); border-radius:14px; padding:14px; margin-bottom:12px; }
-    .btn { display:inline-flex; align-items:center; justify-content:center; width:100%; min-height:48px; border:none; border-radius:12px; font-size:15px; font-weight:700; color:#fff; background:var(--accent); cursor:pointer; margin:6px 0; text-decoration:none; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; width:100%; min-height:48px; border:none; border-radius:12px; font-size:15px; font-weight:700; color:#fff; background:var(--accent); cursor:pointer; margin:6px 0; text-decoration:none; touch-action:manipulation; }
     .btn:disabled { opacity:0.45; cursor:not-allowed; }
     .btn.ok { background:var(--ok); }
     .btn.warn { background:var(--warn); }
@@ -58,7 +58,8 @@
     .photo-grid { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
     .photo-thumb { width:92px; height:92px; object-fit:cover; border-radius:10px; border:2px solid #475569; background:#FFFFFF; cursor:pointer; }
     video#qr-video { width:100%; max-height:280px; border-radius:12px; background:#000; object-fit:cover; margin-bottom:10px; }
-    html[dir="rtl"] body { direction:rtl; text-align:right; }
+    html[dir="rtl"] body { direction:rtl; text-align:right; font-family:"Segoe UI", Tahoma, Arial, sans-serif; }
+    html[dir="rtl"] label.field-label { margin:4px 2px 4px 0; }
   </style>
 </head>
 
@@ -141,8 +142,8 @@
     <div id="detail-finance-box" class="rg30-box hidden"></div>
 
     <div class="card">
-      <h3>1. Constats rapides (1 clic) *</h3>
-      <p style="color:var(--muted); font-size:13px; margin:0 0 8px 0;">
+      <h3 id="lbl-constat-title">1. Constats rapides (1 clic) *</h3>
+      <p id="lbl-constat-hint" style="color:var(--muted); font-size:13px; margin:0 0 8px 0;">
         Sélectionnez l'issue constatée : Réglage sur place (→ clôture BL-SAV-), Pièce à commander (→ nouvelle visite), Dommage client / hors garantie (→ Devis) ou Retour atelier (→ BR- / BE-).
       </p>
       <div id="constats-chips" class="chips"></div>
@@ -151,18 +152,24 @@
     </div>
 
     <div class="card">
-      <h3>2. Compte-rendu vocal (100 % local)</h3>
+      <h3 id="lbl-vocal-title">2. Compte-rendu vocal (100 % local)</h3>
+      <label class="field-label" for="sel-stt-lang">Langue de dictée vocale :</label>
+      <select id="sel-stt-lang" aria-label="Langue vocale">
+        <option value="ar">🇹🇳 Tunisien / Arabe (عربي / تونسي)</option>
+        <option value="fr">🇫🇷 Français</option>
+        <option value="auto" selected>🌐 Auto (FR / TN)</option>
+      </select>
       <button id="btn-record" class="btn warn">🎙 Maintenir / Cliquer pour dicter</button>
       <div id="stt-status" class="status-msg hidden"></div>
       <textarea id="txt-cr" rows="3" placeholder="La transcription automatique apparaîtra ici..."></textarea>
     </div>
 
     <div class="card">
-      <h3>3. Photos terrain</h3>
+      <h3 id="lbl-photos-title">3. Photos terrain</h3>
       <div class="row">
-        <label class="btn secondary">📷 Photo défaut<input id="input-photo-defaut" type="file" accept="image/*"
+        <label class="btn secondary"><span id="lbl-photo-defaut">📷 Photo défaut</span><input id="input-photo-defaut" type="file" accept="image/*"
             capture="environment" class="hidden" /></label>
-        <label class="btn secondary">📷 Photo après<input id="input-photo-apres" type="file" accept="image/*"
+        <label class="btn secondary"><span id="lbl-photo-apres">📷 Photo après</span><input id="input-photo-apres" type="file" accept="image/*"
             capture="environment" class="hidden" /></label>
       </div>
       <div id="photo-status" class="status-msg hidden"></div>
@@ -180,7 +187,7 @@
     <div id="sortie-summary" class="card" style="font-size:14px;"></div>
 
     <div class="card">
-      <h3>Signature tactile du client</h3>
+      <h3 id="lbl-sig-title">Signature tactile du client</h3>
       <canvas id="sig-canvas" width="600" height="220"></canvas>
       <button id="btn-clear-sig" class="btn secondary" style="min-height:38px;">Effacer la signature</button>
     </div>
@@ -262,7 +269,7 @@
     <div id="mission-finance-box" class="rg30-box hidden"></div>
 
     <div class="card">
-      <h3>Transport & Observations</h3>
+      <h3 id="lbl-mission-transport">Transport & Observations</h3>
       <div class="row" style="margin-bottom:4px;">
         <select id="sel-mission-chauffeur" aria-label="Chauffeur">
           <option value="">Chauffeur (optionnel)</option>
@@ -275,7 +282,7 @@
     </div>
 
     <div class="card">
-      <h3>Signature tactile du client</h3>
+      <h3 id="lbl-mission-sig">Signature tactile du client</h3>
       <canvas id="sig-mission-canvas" width="600" height="220"></canvas>
       <button id="btn-clear-mission-sig" class="btn secondary" style="min-height:38px;">Effacer la signature</button>
     </div>
@@ -284,7 +291,7 @@
       <div id="mission-derog-wrap" class="hidden" style="margin-bottom:8px;">
         <label style="display:flex; align-items:center; gap:8px; font-size:14px;">
           <input id="chk-mission-derog" type="checkbox" style="width:auto; margin:0;" />
-          <span>Dérogation remise Responsable SAV / Admin (RG-30)</span>
+          <span id="lbl-mission-derog">Dérogation remise Responsable SAV / Admin (RG-30)</span>
         </label>
       </div>
       <button id="btn-confirm-enlevement" type="button" class="btn warn hidden">🚚 Confirmer Enlèvement & Signer BE-/BR-</button>

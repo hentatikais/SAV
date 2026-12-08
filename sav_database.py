@@ -173,7 +173,7 @@ class SAVDatabase:
                     "SELECT valeur FROM sav_parametres WHERE cle = ?",
                     ("schema_version",),
                 ).fetchone()
-                return bool(row is not None and str(row["valeur"] or "") == self.SCHEMA_VERSION)
+                return row is not None and str(row["valeur"] or "") == self.SCHEMA_VERSION
         except Exception:
             return False
 

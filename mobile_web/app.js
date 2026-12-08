@@ -824,6 +824,10 @@ $("btn-record").addEventListener("click", async () => {
       }
       const fd = new FormData();
       fd.append("audio", blob, `memo.${ext}`);
+      const sttLangEl = $("sel-stt-lang");
+      if (sttLangEl && sttLangEl.value) {
+        fd.append("langue", sttLangEl.value);
+      }
       $("btn-record").disabled = true;
       setStatus("stt-status", "Transcription locale (faster-whisper) en cours...");
       try {
@@ -848,52 +852,94 @@ $("btn-record").addEventListener("click", async () => {
     };
     state.mediaRecorder.start(250);
     state.recording = true;
-    setStatus("stt-status", "🎙 Enregistrement en cours... parlez puis cliquez sur Arrêter.", "warn");
-    $("btn-record").textContent = "⏹ Arrêter & transcrire";
+    const _t = (k, fb) => (window.SAV_I18N && window.SAV_I18N.t ? window.SAV_I18N.t(k) : fb);
+    setStatus("stt-status", _t("rec_start", "🎙 Enregistrement en cours... parlez puis cliquez sur Arrêter."), "warn");
+    $("btn-record").textContent = _t("rec_stop_btn", "⏹ Arrêter & transcrire");
     $("btn-record").classList.replace("warn", "danger");
   } else {
     try {
       state.mediaRecorder.stop();
     } catch (_) {}
     state.recording = false;
-    $("btn-record").textContent = "🎙 Maintenir / Cliquer pour dicter";
+    const _t = (k, fb) => (window.SAV_I18N && window.SAV_I18N.t ? window.SAV_I18N.t(k) : fb);
+    $("btn-record").textContent = _t("rec_start_btn", "🎙 Maintenir / Cliquer pour dicter");
     $("btn-record").classList.replace("danger", "warn");
   }
 });
+
+async function compressPhotoClientSide(file, maxDim = 1600, quality = 0.82) {
+  // Compression côté téléphone avant envoi (8 Mo -> ~200 Ko = upload 30x plus rapide en 4G)
+  if (!file || !file.type || !file.type.startsWith("image/") || file.size < 250 * 1024) {
+    return file;
+  }
+  try {
+    const bmp = await createImageBitmap(file);
+    let w = bmp.width;
+    let h = bmp.height;
+    if (w > maxDim || h > maxDim) {
+      const ratio = Math.min(maxDim / w, maxDim / h);
+      w = Math.max(1, Math.round(w * ratio));
+      h = Math.max(1, Math.round(h * ratio));
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(bmp, 0, 0, w, h);
+    if (typeof bmp.close === "function") bmp.close();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    if (blob && blob.size > 0 && blob.size < file.size) {
+      const base = (file.name || "photo").replace(/\.[^.]+$/, "");
+      return new File([blob], `${base}.jpg`, { type: "image/jpeg" });
+    }
+  } catch (_) {}
+  return file;
+}
 
 async function renderPhotosGallery(pieces) {
   const gal = $("photos-gallery");
   if (!gal) return;
   gal.innerHTML = "";
   const imgs = (pieces || []).filter((p) => p && (p.url || p.localObjUrl));
-  for (const p of imgs) {
-    try {
-      let objUrl = p.localObjUrl || "";
-      if (!objUrl && p.url) {
-        const resp = await fetch(p.url, {
-          headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
-        });
-        if (!resp.ok) continue;
-        const blob = await resp.blob();
-        objUrl = URL.createObjectURL(blob);
+  const resolved = await Promise.all(
+    imgs.map(async (p) => {
+      try {
+        let objUrl = p.localObjUrl || "";
+        if (!objUrl && p.url) {
+          const resp = await fetch(p.url, {
+            headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+          });
+          if (!resp.ok) return null;
+          const blob = await resp.blob();
+          objUrl = URL.createObjectURL(blob);
+        }
+        return objUrl ? { p, objUrl } : null;
+      } catch (_) {
+        return null;
       }
-      if (!objUrl) continue;
-      const img = document.createElement("img");
-      img.className = "photo-thumb";
-      img.src = objUrl;
-      img.alt = p.nom_original || p.type || "Photo SAV";
-      img.title = `[${p.type}] ${p.nom_original || ""}`;
-      img.addEventListener("click", () => window.open(objUrl, "_blank", "noopener"));
-      gal.appendChild(img);
-    } catch (_) {}
+    })
+  );
+  for (const item of resolved) {
+    if (!item) continue;
+    const { p, objUrl } = item;
+    const img = document.createElement("img");
+    img.className = "photo-thumb";
+    img.loading = "lazy";
+    img.src = objUrl;
+    img.alt = p.nom_original || p.type || "Photo SAV";
+    img.title = `[${p.type}] ${p.nom_original || ""}`;
+    img.addEventListener("click", () => window.open(objUrl, "_blank", "noopener"));
+    gal.appendChild(img);
   }
 }
 
 async function uploadPhoto(inputEl, typePiece) {
-  const file = inputEl.files && inputEl.files[0];
-  if (!file || !state.currentDetail) return;
+  const rawFile = inputEl.files && inputEl.files[0];
+  if (!rawFile || !state.currentDetail) return;
+  const _t = (k, fb) => (window.SAV_I18N && window.SAV_I18N.t ? window.SAV_I18N.t(k) : fb);
   const path = `/api/visites/${state.currentDetail.id_reclamation}/photos`;
-  setStatus("photo-status", "Envoi et compression photo...");
+  setStatus("photo-status", _t("photo_compress", "Compression et envoi de la photo..."));
+  const file = await compressPhotoClientSide(rawFile);
   const queuePhoto = async () => {
     await enqueueOffline({
       kind: "photo",
