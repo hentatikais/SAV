@@ -84,6 +84,7 @@ def _common_nuitka_args(
         f"--file-version={APP_VERSION}",
         f"--product-version={APP_VERSION}",
         f"--file-description={description}",
+        "--lto=no",
         "--remove-output",
     ]
     if show_scons:
@@ -235,6 +236,16 @@ def build_mobile_cmd(
             "--nofollow-import-to=pytest",
             "--nofollow-import-to=tests",
             "--nofollow-import-to=tkinter",
+            "--nofollow-import-to=huggingface_hub.commands",
+            "--nofollow-import-to=onnxruntime.tools",
+            "--nofollow-import-to=onnxruntime.quantization",
+            "--nofollow-import-to=onnxruntime.transformers",
+            "--nofollow-import-to=onnxruntime.training",
+            "--nofollow-import-to=ctranslate2.converters",
+            "--nofollow-import-to=av.datasets",
+            "--nofollow-import-to=torch",
+            "--nofollow-import-to=sympy",
+            "--nofollow-import-to=pandas",
             "--nofollow-import-to=matplotlib",
             "--nofollow-import-to=scipy",
             str(ROOT_DIR / "mobile_server_entry.py"),
@@ -638,6 +649,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     if args.installer or args.installer_only:
         if args.mode != "standalone":
             print("[ATTENTION] L'installeur Inno Setup est configuré pour le mode --mode standalone.")
+        if not args.dry_run and args.installer_only:
+            _prepare_dist_helpers(args.mode, "all")
         _build_installer(dry_run=args.dry_run)
 
     if not args.dry_run:
