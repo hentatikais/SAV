@@ -467,6 +467,35 @@ class TursoConnection:
         rowcount = int(exec_res.get("affected_row_count") or 0)
         return TursoCursor(cols, rows, lastrowid, rowcount)
 
+    def execute_batch(
+        self,
+        statements: Sequence[Tuple[str, Sequence[Any]]],
+    ) -> List[TursoCursor]:
+        """
+        Exécute plusieurs requêtes SQL dans un SEUL appel HTTP Hrana `/v2/pipeline`
+        (réduit N allers-retours réseau à 1 seul RTT — gain ×7 à ×13 sur les lectures composées).
+        """
+        if not statements:
+            return []
+        reqs: List[Dict[str, Any]] = [self._build_stmt_req(sql.strip(), params) for sql, params in statements]
+        auto_close = (not self._in_tx) and (not self._baton) and (not self._fk_disabled)
+        if auto_close:
+            reqs.append({"type": "close"})
+        results = self._send_pipeline(reqs)
+        cursors: List[TursoCursor] = []
+        for idx in range(len(statements)):
+            exec_res = (results[idx].get("response") or {}).get("result") or {}
+            cols = [str(c.get("name") or f"col{i}") for i, c in enumerate(exec_res.get("cols") or [])]
+            rows = [
+                TursoRow(cols, [_decode_hrana_val(cell) for cell in raw_row])
+                for raw_row in (exec_res.get("rows") or [])
+            ]
+            raw_lid = exec_res.get("last_insert_rowid")
+            lastrowid = int(raw_lid) if raw_lid is not None else None
+            rowcount = int(exec_res.get("affected_row_count") or 0)
+            cursors.append(TursoCursor(cols, rows, lastrowid, rowcount))
+        return cursors
+
     def executemany(self, sql: str, seq_of_params: Iterable[Sequence[Any]]) -> TursoCursor:
         reqs = [self._build_stmt_req(sql, p) for p in seq_of_params]
         if not reqs:

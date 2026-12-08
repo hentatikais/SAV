@@ -2452,232 +2452,251 @@ class SAVDatabase:
             raise
 
     def get_reclamation(self, id_reclamation: int) -> Optional[SAVReclamation]:
+        stmts = [
+            ("SELECT * FROM sav_reclamations WHERE id_reclamation = ?", (id_reclamation,)),
+            (
+                "SELECT c.* FROM sav_clients c JOIN sav_reclamations r ON r.id_client_sav = c.id_client_sav WHERE r.id_reclamation = ?",
+                (id_reclamation,),
+            ),
+            ("SELECT * FROM sav_reclamation_lignes WHERE id_reclamation = ? ORDER BY id_ligne", (id_reclamation,)),
+            ("SELECT * FROM sav_rendez_vous WHERE id_reclamation = ? ORDER BY date_debut", (id_reclamation,)),
+            ("SELECT * FROM sav_documents WHERE id_reclamation = ? ORDER BY id_document", (id_reclamation,)),
+            (
+                "SELECT * FROM sav_lignes_chiffrage WHERE id_document IN (SELECT id_document FROM sav_documents WHERE id_reclamation = ?) ORDER BY id_ligne_chiffrage",
+                (id_reclamation,),
+            ),
+            (
+                "SELECT * FROM sav_reglements WHERE id_document IN (SELECT id_document FROM sav_documents WHERE id_reclamation = ?) ORDER BY date_reglement",
+                (id_reclamation,),
+            ),
+            ("SELECT * FROM sav_pieces_jointes WHERE id_reclamation = ? ORDER BY date_ajout", (id_reclamation,)),
+            ("SELECT * FROM sav_historique_statuts WHERE id_reclamation = ? ORDER BY id_log", (id_reclamation,)),
+        ]
         with self._connection() as conn:
-            r = conn.execute("SELECT * FROM sav_reclamations WHERE id_reclamation = ?", (id_reclamation,)).fetchone()
-            if not r:
-                return None
-            c = conn.execute("SELECT * FROM sav_clients WHERE id_client_sav = ?", (r["id_client_sav"],)).fetchone()
-            client = SAVClient(
-                id_client_sav=c["id_client_sav"],
-                code_client_erp=c["code_client_erp"],
-                est_externe=bool(c["est_externe"]),
-                nom_raison_sociale=c["nom_raison_sociale"],
-                telephone=c["telephone"],
-                telephone_2=c["telephone_2"],
-                email=c["email"],
-                adresse=c["adresse"],
-                ville=c["ville"],
-                gouvernorat=c["gouvernorat"],
-                matricule_fiscal=c["matricule_fiscal"],
-                cin=c["cin"] if "cin" in c.keys() else None,
-                date_snapshot_erp=_parse_dt(c["date_snapshot_erp"]),
-                a_rapprocher_erp=bool(c["a_rapprocher_erp"]),
+            if hasattr(conn, "execute_batch"):
+                curs = conn.execute_batch(stmts)
+                r = curs[0].fetchone()
+                if not r:
+                    return None
+                c = curs[1].fetchone()
+                lignes_rows = curs[2].fetchall()
+                rdv_rows = curs[3].fetchall()
+                doc_rows = curs[4].fetchall()
+                all_ch_rows = curs[5].fetchall()
+                all_reg_rows = curs[6].fetchall()
+                pj_rows = curs[7].fetchall()
+                hist_rows = curs[8].fetchall()
+            else:
+                r = conn.execute(stmts[0][0], stmts[0][1]).fetchone()
+                if not r:
+                    return None
+                c = conn.execute("SELECT * FROM sav_clients WHERE id_client_sav = ?", (r["id_client_sav"],)).fetchone()
+                lignes_rows = conn.execute(stmts[2][0], stmts[2][1]).fetchall()
+                rdv_rows = conn.execute(stmts[3][0], stmts[3][1]).fetchall()
+                doc_rows = conn.execute(stmts[4][0], stmts[4][1]).fetchall()
+                all_ch_rows = conn.execute(stmts[5][0], stmts[5][1]).fetchall() if doc_rows else []
+                all_reg_rows = conn.execute(stmts[6][0], stmts[6][1]).fetchall() if doc_rows else []
+                pj_rows = conn.execute(stmts[7][0], stmts[7][1]).fetchall()
+                hist_rows = conn.execute(stmts[8][0], stmts[8][1]).fetchall()
+
+        client = SAVClient(
+            id_client_sav=c["id_client_sav"],
+            code_client_erp=c["code_client_erp"],
+            est_externe=bool(c["est_externe"]),
+            nom_raison_sociale=c["nom_raison_sociale"],
+            telephone=c["telephone"],
+            telephone_2=c["telephone_2"],
+            email=c["email"],
+            adresse=c["adresse"],
+            ville=c["ville"],
+            gouvernorat=c["gouvernorat"],
+            matricule_fiscal=c["matricule_fiscal"],
+            cin=c["cin"] if "cin" in c.keys() else None,
+            date_snapshot_erp=_parse_dt(c["date_snapshot_erp"]),
+            a_rapprocher_erp=bool(c["a_rapprocher_erp"]),
+        )
+
+        lignes = [
+            SAVReclamationLigne(
+                id_ligne=lr["id_ligne"],
+                id_reclamation=lr["id_reclamation"],
+                type_ligne=TypeLigne(lr["type_ligne"]),
+                code_article_erp=lr["code_article_erp"],
+                id_article_ext=lr["id_article_ext"],
+                designation=lr["designation"],
+                famille=lr["famille"],
+                fournisseur=lr["fournisseur"],
+                numero_serie=lr["numero_serie"],
+                quantite=to_decimal(lr["quantite"], "0.001"),
+                date_livraison_origine=_parse_d(lr["date_livraison_origine"]),
+                date_fin_garantie=_parse_d(lr["date_fin_garantie"]),
+                est_partie_libre=bool(lr["est_partie_libre"]),
+                libelle_partie=lr["libelle_partie"],
+                description_partie=lr["description_partie"],
+                id_cause_panne=lr["id_cause_panne"],
+                description_panne=lr["description_panne"],
+                diagnostic_technique=lr["diagnostic_technique"],
+                type_garantie_calcule=TypeGarantie(lr["type_garantie_calcule"]),
+                type_garantie_retenu=TypeGarantie(lr["type_garantie_retenu"]),
+                derogation=bool(lr["derogation"]),
+                motif_derogation=lr["motif_derogation"],
+                derogation_validee_par=lr["derogation_validee_par"],
+                date_derogation=_parse_dt(lr["date_derogation"]),
+            )
+            for lr in lignes_rows
+        ]
+
+        rdvs: List[SAVRendezVous] = []
+        for rr in rdv_rows:
+            rdv_obj = SAVRendezVous(
+                id_rdv=rr["id_rdv"],
+                id_reclamation=rr["id_reclamation"],
+                type_rdv=TypeRdv(rr["type_rdv"]),
+                date_debut=_parse_dt(rr["date_debut"]) or datetime.now(),
+                date_fin=_parse_dt(rr["date_fin"]),
+                id_agent=rr["id_agent"],
+                adresse=rr["adresse"],
+                statut_rdv=StatutRdv(rr["statut_rdv"]),
+                constats_rapides=json.loads(rr["constats_rapides"] or "[]"),
+                compte_rendu=rr["compte_rendu"],
+                compte_rendu_transcription_brute=rr["compte_rendu_transcription_brute"],
+                chemin_audio_cr=rr["chemin_audio_cr"],
+                signature_client_chemin=rr["signature_client_chemin"],
+                canal_saisie=CanalSaisie(rr["canal_saisie"]),
+            )
+            setattr(
+                rdv_obj,
+                "date_passage_reelle",
+                _parse_dt(rr["date_passage_reelle"]) if "date_passage_reelle" in rr.keys() else None,
+            )
+            rdvs.append(rdv_obj)
+
+        ch_by_doc: Dict[int, List[SAVLigneChiffrage]] = {}
+        for cr in all_ch_rows:
+            ch_by_doc.setdefault(int(cr["id_document"]), []).append(
+                SAVLigneChiffrage(
+                    id_ligne_chiffrage=cr["id_ligne_chiffrage"],
+                    id_document=cr["id_document"],
+                    type_prestation=TypePrestation(cr["type_prestation"]),
+                    designation_prestation=cr["designation_prestation"],
+                    code_piece_erp=cr["code_piece_erp"],
+                    quantite=to_decimal(cr["quantite"], "0.001"),
+                    prix_unitaire_ht=to_tnd(cr["prix_unitaire_ht"]),
+                    remise_pct=to_decimal(cr["remise_pct"], "0.01"),
+                    taux_fodec=to_decimal(cr["taux_fodec"], "0.01") if "taux_fodec" in cr.keys() else Decimal("0.00"),
+                    taux_tva=to_decimal(cr["taux_tva"], "0.01"),
+                    cout_revient=to_tnd(cr["cout_revient"]) if cr["cout_revient"] is not None else None,
+                )
             )
 
-            lignes_rows = conn.execute(
-                "SELECT * FROM sav_reclamation_lignes WHERE id_reclamation = ? ORDER BY id_ligne",
-                (id_reclamation,),
-            ).fetchall()
-            lignes = [
-                SAVReclamationLigne(
-                    id_ligne=lr["id_ligne"],
-                    id_reclamation=lr["id_reclamation"],
-                    type_ligne=TypeLigne(lr["type_ligne"]),
-                    code_article_erp=lr["code_article_erp"],
-                    id_article_ext=lr["id_article_ext"],
-                    designation=lr["designation"],
-                    famille=lr["famille"],
-                    fournisseur=lr["fournisseur"],
-                    numero_serie=lr["numero_serie"],
-                    quantite=to_decimal(lr["quantite"], "0.001"),
-                    date_livraison_origine=_parse_d(lr["date_livraison_origine"]),
-                    date_fin_garantie=_parse_d(lr["date_fin_garantie"]),
-                    est_partie_libre=bool(lr["est_partie_libre"]),
-                    libelle_partie=lr["libelle_partie"],
-                    description_partie=lr["description_partie"],
-                    id_cause_panne=lr["id_cause_panne"],
-                    description_panne=lr["description_panne"],
-                    diagnostic_technique=lr["diagnostic_technique"],
-                    type_garantie_calcule=TypeGarantie(lr["type_garantie_calcule"]),
-                    type_garantie_retenu=TypeGarantie(lr["type_garantie_retenu"]),
-                    derogation=bool(lr["derogation"]),
-                    motif_derogation=lr["motif_derogation"],
-                    derogation_validee_par=lr["derogation_validee_par"],
-                    date_derogation=_parse_dt(lr["date_derogation"]),
+        reg_by_doc: Dict[int, List[SAVReglement]] = {}
+        for rgr in all_reg_rows:
+            reg_by_doc.setdefault(int(rgr["id_document"]), []).append(
+                SAVReglement(
+                    id_reglement=rgr["id_reglement"],
+                    id_document=rgr["id_document"],
+                    date_reglement=_parse_dt(rgr["date_reglement"]) or datetime.now(),
+                    montant=to_tnd(rgr["montant"]),
+                    mode_reglement=ModeReglement(rgr["mode_reglement"]),
+                    reference=rgr["reference"],
+                    encaisse_par=rgr["encaisse_par"],
                 )
-                for lr in lignes_rows
-            ]
-
-            rdv_rows = conn.execute(
-                "SELECT * FROM sav_rendez_vous WHERE id_reclamation = ? ORDER BY date_debut",
-                (id_reclamation,),
-            ).fetchall()
-            rdvs: List[SAVRendezVous] = []
-            for rr in rdv_rows:
-                rdv_obj = SAVRendezVous(
-                    id_rdv=rr["id_rdv"],
-                    id_reclamation=rr["id_reclamation"],
-                    type_rdv=TypeRdv(rr["type_rdv"]),
-                    date_debut=_parse_dt(rr["date_debut"]) or datetime.now(),
-                    date_fin=_parse_dt(rr["date_fin"]),
-                    id_agent=rr["id_agent"],
-                    adresse=rr["adresse"],
-                    statut_rdv=StatutRdv(rr["statut_rdv"]),
-                    constats_rapides=json.loads(rr["constats_rapides"] or "[]"),
-                    compte_rendu=rr["compte_rendu"],
-                    compte_rendu_transcription_brute=rr["compte_rendu_transcription_brute"],
-                    chemin_audio_cr=rr["chemin_audio_cr"],
-                    signature_client_chemin=rr["signature_client_chemin"],
-                    canal_saisie=CanalSaisie(rr["canal_saisie"]),
-                )
-                setattr(
-                    rdv_obj,
-                    "date_passage_reelle",
-                    _parse_dt(rr["date_passage_reelle"]) if "date_passage_reelle" in rr.keys() else None,
-                )
-                rdvs.append(rdv_obj)
-
-            doc_rows = conn.execute(
-                "SELECT * FROM sav_documents WHERE id_reclamation = ? ORDER BY id_document",
-                (id_reclamation,),
-            ).fetchall()
-            documents: List[SAVDocument] = []
-            for dr in doc_rows:
-                ch_rows = conn.execute(
-                    "SELECT * FROM sav_lignes_chiffrage WHERE id_document = ? ORDER BY id_ligne_chiffrage",
-                    (dr["id_document"],),
-                ).fetchall()
-                ch_lignes = [
-                    SAVLigneChiffrage(
-                        id_ligne_chiffrage=cr["id_ligne_chiffrage"],
-                        id_document=cr["id_document"],
-                        type_prestation=TypePrestation(cr["type_prestation"]),
-                        designation_prestation=cr["designation_prestation"],
-                        code_piece_erp=cr["code_piece_erp"],
-                        quantite=to_decimal(cr["quantite"], "0.001"),
-                        prix_unitaire_ht=to_tnd(cr["prix_unitaire_ht"]),
-                        remise_pct=to_decimal(cr["remise_pct"], "0.01"),
-                        taux_fodec=to_decimal(cr["taux_fodec"], "0.01") if "taux_fodec" in cr.keys() else Decimal("0.00"),
-                        taux_tva=to_decimal(cr["taux_tva"], "0.01"),
-                        cout_revient=to_tnd(cr["cout_revient"]) if cr["cout_revient"] is not None else None,
-                    )
-                    for cr in ch_rows
-                ]
-                reg_rows = conn.execute(
-                    "SELECT * FROM sav_reglements WHERE id_document = ? ORDER BY date_reglement",
-                    (dr["id_document"],),
-                ).fetchall()
-                regs = [
-                    SAVReglement(
-                        id_reglement=rgr["id_reglement"],
-                        id_document=rgr["id_document"],
-                        date_reglement=_parse_dt(rgr["date_reglement"]) or datetime.now(),
-                        montant=to_tnd(rgr["montant"]),
-                        mode_reglement=ModeReglement(rgr["mode_reglement"]),
-                        reference=rgr["reference"],
-                        encaisse_par=rgr["encaisse_par"],
-                    )
-                    for rgr in reg_rows
-                ]
-                documents.append(
-                    SAVDocument(
-                        id_document=dr["id_document"],
-                        id_reclamation=dr["id_reclamation"],
-                        id_site=dr["id_site"],
-                        type_document=TypeDocument(dr["type_document"]),
-                        numero_document=dr["numero_document"],
-                        version=dr["version"],
-                        id_document_remplace=dr["id_document_remplace"],
-                        date_emission=_parse_dt(dr["date_emission"]) or datetime.now(),
-                        date_validite=_parse_d(dr["date_validite"]),
-                        date_retour_previsionnelle=_parse_d(dr["date_retour_previsionnelle"]),
-                        droit_timbre=to_tnd(dr["droit_timbre"]),
-                        montant_ht=to_tnd(dr["montant_ht"]),
-                        montant_fodec=to_tnd(dr["montant_fodec"]) if "montant_fodec" in dr.keys() else ZERO_TND,
-                        montant_tva=to_tnd(dr["montant_tva"]),
-                        montant_ttc=to_tnd(dr["montant_ttc"]),
-                        statut_document=StatutDocument(dr["statut_document"]),
-                        statut_reglement=StatutReglement(dr["statut_reglement"]),
-                        motif_annulation=dr["motif_annulation"],
-                        chemin_pdf=dr["chemin_pdf"],
-                        signature_client_chemin=dr["signature_client_chemin"],
-                        chauffeur=dr["chauffeur"] if "chauffeur" in dr.keys() else None,
-                        camion=dr["camion"] if "camion" in dr.keys() else None,
-                        canal_emission=CanalSaisie(dr["canal_emission"]),
-                        row_version=dr["row_version"],
-                        lignes=ch_lignes,
-                        reglements=regs,
-                    )
-                )
-
-            pj_rows = conn.execute(
-                "SELECT * FROM sav_pieces_jointes WHERE id_reclamation = ? ORDER BY date_ajout",
-                (id_reclamation,),
-            ).fetchall()
-            pjs = [
-                SAVPieceJointe(
-                    id_piece_jointe=pr["id_piece_jointe"],
-                    id_reclamation=pr["id_reclamation"],
-                    id_ligne=pr["id_ligne"],
-                    type_piece=TypePieceJointe(pr["type"]),
-                    chemin_fichier=pr["chemin_fichier"],
-                    nom_original=pr["nom_original"],
-                    date_ajout=_parse_dt(pr["date_ajout"]) or datetime.now(),
-                    ajoute_par=pr["ajoute_par"],
-                )
-                for pr in pj_rows
-            ]
-
-            hist_rows = conn.execute(
-                "SELECT * FROM sav_historique_statuts WHERE id_reclamation = ? ORDER BY id_log",
-                (id_reclamation,),
-            ).fetchall()
-            hist = [
-                SAVHistoriqueStatut(
-                    id_log=hr["id_log"],
-                    id_reclamation=hr["id_reclamation"],
-                    id_ligne=hr["id_ligne"],
-                    ancien_statut=StatutDossier(hr["ancien_statut"]) if hr["ancien_statut"] else None,
-                    nouveau_statut=StatutDossier(hr["nouveau_statut"]),
-                    date_changement=_parse_dt(hr["date_changement"]) or datetime.now(),
-                    utilisateur_action=hr["utilisateur_action"],
-                    commentaire_technique=hr["commentaire_technique"],
-                )
-                for hr in hist_rows
-            ]
-
-            return SAVReclamation(
-                id_reclamation=r["id_reclamation"],
-                numero_dossier=r["numero_dossier"],
-                id_site=r["id_site"],
-                date_creation=_parse_dt(r["date_creation"]) or datetime.now(),
-                cree_par=r["cree_par"],
-                canal_reception=CanalReception(r["canal_reception"]),
-                priorite=Priorite(r["priorite"]),
-                source_origine=SourceOrigine(r["source_origine"]),
-                client=client,
-                numero_bc_erp=r["numero_bc_erp"],
-                date_bc_erp=_parse_d(r["date_bc_erp"]),
-                magasin_bc_erp=r["magasin_bc_erp"],
-                mode_intervention=ModeIntervention(r["mode_intervention"]),
-                adresse_intervention=r["adresse_intervention"],
-                remarques_client=(r["remarques_client"] or "") if "remarques_client" in r.keys() else "",
-                date_visite_predictive=_parse_d(r["date_visite_predictive"]) if "date_visite_predictive" in r.keys() else None,
-                statut_global=StatutDossier(r["statut_global"]),
-                id_agent_affecte=r["id_agent_affecte"],
-                id_agent_atelier=r["id_agent_atelier"] if "id_agent_atelier" in r.keys() else None,
-                date_reception_usine=_parse_dt(r["date_reception_usine"]),
-                date_fin_reparation=_parse_dt(r["date_fin_reparation"]),
-                date_cloture=_parse_dt(r["date_cloture"]),
-                nb_reouvertures=r["nb_reouvertures"],
-                motif_annulation=r["motif_annulation"],
-                row_version=r["row_version"],
-                lignes=lignes,
-                rendez_vous=rdvs,
-                documents=documents,
-                pieces_jointes=pjs,
-                historique=hist,
             )
+
+        documents: List[SAVDocument] = []
+        for dr in doc_rows:
+            doc_id = int(dr["id_document"])
+            documents.append(
+                SAVDocument(
+                    id_document=dr["id_document"],
+                    id_reclamation=dr["id_reclamation"],
+                    id_site=dr["id_site"],
+                    type_document=TypeDocument(dr["type_document"]),
+                    numero_document=dr["numero_document"],
+                    version=dr["version"],
+                    id_document_remplace=dr["id_document_remplace"],
+                    date_emission=_parse_dt(dr["date_emission"]) or datetime.now(),
+                    date_validite=_parse_d(dr["date_validite"]),
+                    date_retour_previsionnelle=_parse_d(dr["date_retour_previsionnelle"]),
+                    droit_timbre=to_tnd(dr["droit_timbre"]),
+                    montant_ht=to_tnd(dr["montant_ht"]),
+                    montant_fodec=to_tnd(dr["montant_fodec"]) if "montant_fodec" in dr.keys() else ZERO_TND,
+                    montant_tva=to_tnd(dr["montant_tva"]),
+                    montant_ttc=to_tnd(dr["montant_ttc"]),
+                    statut_document=StatutDocument(dr["statut_document"]),
+                    statut_reglement=StatutReglement(dr["statut_reglement"]),
+                    motif_annulation=dr["motif_annulation"],
+                    chemin_pdf=dr["chemin_pdf"],
+                    signature_client_chemin=dr["signature_client_chemin"],
+                    chauffeur=dr["chauffeur"] if "chauffeur" in dr.keys() else None,
+                    camion=dr["camion"] if "camion" in dr.keys() else None,
+                    canal_emission=CanalSaisie(dr["canal_emission"]),
+                    row_version=dr["row_version"],
+                    lignes=ch_by_doc.get(doc_id, []),
+                    reglements=reg_by_doc.get(doc_id, []),
+                )
+            )
+
+        pjs = [
+            SAVPieceJointe(
+                id_piece_jointe=pr["id_piece_jointe"],
+                id_reclamation=pr["id_reclamation"],
+                id_ligne=pr["id_ligne"],
+                type_piece=TypePieceJointe(pr["type"]),
+                chemin_fichier=pr["chemin_fichier"],
+                nom_original=pr["nom_original"],
+                date_ajout=_parse_dt(pr["date_ajout"]) or datetime.now(),
+                ajoute_par=pr["ajoute_par"],
+            )
+            for pr in pj_rows
+        ]
+
+        hist = [
+            SAVHistoriqueStatut(
+                id_log=hr["id_log"],
+                id_reclamation=hr["id_reclamation"],
+                id_ligne=hr["id_ligne"],
+                ancien_statut=StatutDossier(hr["ancien_statut"]) if hr["ancien_statut"] else None,
+                nouveau_statut=StatutDossier(hr["nouveau_statut"]),
+                date_changement=_parse_dt(hr["date_changement"]) or datetime.now(),
+                utilisateur_action=hr["utilisateur_action"],
+                commentaire_technique=hr["commentaire_technique"],
+            )
+            for hr in hist_rows
+        ]
+
+        return SAVReclamation(
+            id_reclamation=r["id_reclamation"],
+            numero_dossier=r["numero_dossier"],
+            id_site=r["id_site"],
+            date_creation=_parse_dt(r["date_creation"]) or datetime.now(),
+            cree_par=r["cree_par"],
+            canal_reception=CanalReception(r["canal_reception"]),
+            priorite=Priorite(r["priorite"]),
+            source_origine=SourceOrigine(r["source_origine"]),
+            client=client,
+            numero_bc_erp=r["numero_bc_erp"],
+            date_bc_erp=_parse_d(r["date_bc_erp"]),
+            magasin_bc_erp=r["magasin_bc_erp"],
+            mode_intervention=ModeIntervention(r["mode_intervention"]),
+            adresse_intervention=r["adresse_intervention"],
+            remarques_client=(r["remarques_client"] or "") if "remarques_client" in r.keys() else "",
+            date_visite_predictive=_parse_d(r["date_visite_predictive"]) if "date_visite_predictive" in r.keys() else None,
+            statut_global=StatutDossier(r["statut_global"]),
+            id_agent_affecte=r["id_agent_affecte"],
+            id_agent_atelier=r["id_agent_atelier"] if "id_agent_atelier" in r.keys() else None,
+            date_reception_usine=_parse_dt(r["date_reception_usine"]),
+            date_fin_reparation=_parse_dt(r["date_fin_reparation"]),
+            date_cloture=_parse_dt(r["date_cloture"]),
+            nb_reouvertures=r["nb_reouvertures"],
+            motif_annulation=r["motif_annulation"],
+            row_version=r["row_version"],
+            lignes=lignes,
+            rendez_vous=rdvs,
+            documents=documents,
+            pieces_jointes=pjs,
+            historique=hist,
+        )
 
     def get_reclamation_by_numero(self, numero_dossier: str) -> Optional[SAVReclamation]:
         """Recherche exacte (insensible à la casse) d'un dossier SAV par son numéro (scan QR / douchette)."""
@@ -2841,6 +2860,85 @@ class SAVDatabase:
         with self._connection() as conn:
             rows = conn.execute(sql, params).fetchall()
         return [dict(r) for r in rows]
+
+    def lister_reclamations_paginees(
+        self,
+        statut: Optional[StatutDossier] = None,
+        id_agent_affecte: Optional[int] = None,
+        recherche: Optional[str] = None,
+        limit: int = 100,
+        *,
+        mode_intervention: Optional[ModeIntervention] = None,
+        garantie_filtre: Optional[str] = None,
+        date_debut: Optional[date] = None,
+        date_fin: Optional[date] = None,
+        priorite: Optional[Priorite] = None,
+        offset: int = 0,
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        """
+        Retourne `(rows, total)` en UNE SEULE requête SQL (`COUNT(*) OVER()`)
+        pour diviser par 2 le temps de réponse des postes distants lors des filtres et paginations.
+        """
+        where, params = self._build_reclamations_where(
+            statut=statut,
+            id_agent_affecte=id_agent_affecte,
+            recherche=recherche,
+            mode_intervention=mode_intervention,
+            garantie_filtre=garantie_filtre,
+            date_debut=date_debut,
+            date_fin=date_fin,
+            priorite=priorite,
+        )
+        sql = f"""
+            SELECT r.id_reclamation, r.numero_dossier, r.numero_bc_erp, r.date_creation, r.statut_global,
+                   r.priorite, r.mode_intervention, r.id_agent_affecte, r.id_agent_atelier, r.row_version,
+                   r.adresse_intervention,
+                   c.nom_raison_sociale, c.telephone,
+                   a.nom_complet AS nom_agent,
+                   a2.nom_complet AS nom_agent_atelier,
+                   EXISTS (
+                       SELECT 1 FROM sav_reclamation_lignes l
+                       WHERE l.id_reclamation = r.id_reclamation
+                         AND l.type_garantie_retenu IN ('HORS_GARANTIE', 'EXTERNE_PAYANT')
+                   ) AS est_payant,
+                   (
+                       SELECT GROUP_CONCAT(DISTINCT NULLIF(trim(l.fournisseur), ''))
+                       FROM sav_reclamation_lignes l
+                       WHERE l.id_reclamation = r.id_reclamation
+                   ) AS fournisseurs,
+                   COUNT(*) OVER() AS _total_count
+            FROM sav_reclamations r
+            JOIN sav_clients c ON c.id_client_sav = r.id_client_sav
+            LEFT JOIN sav_agents a ON a.id_agent = r.id_agent_affecte
+            LEFT JOIN sav_agents a2 ON a2.id_agent = r.id_agent_atelier
+            {where}
+            ORDER BY r.date_creation DESC, r.id_reclamation DESC
+            LIMIT ? OFFSET ?
+        """
+        params.extend([max(1, limit), max(0, offset)])
+        with self._connection() as conn:
+            raw_rows = conn.execute(sql, params).fetchall()
+        if not raw_rows:
+            if offset > 0:
+                total = self.compter_reclamations(
+                    statut=statut,
+                    id_agent_affecte=id_agent_affecte,
+                    recherche=recherche,
+                    mode_intervention=mode_intervention,
+                    garantie_filtre=garantie_filtre,
+                    date_debut=date_debut,
+                    date_fin=date_fin,
+                    priorite=priorite,
+                )
+                return [], total
+            return [], 0
+        total = int(raw_rows[0]["_total_count"] or 0)
+        rows = []
+        for r in raw_rows:
+            d = dict(r)
+            d.pop("_total_count", None)
+            rows.append(d)
+        return rows, total
 
     def _nom_agent_in_tx(self, conn: sqlite3.Connection, id_agent: Optional[int]) -> str:
         if id_agent is None:
@@ -5099,12 +5197,15 @@ class SAVDatabase:
 
     def get_config_alertes(self) -> Dict[str, Any]:
         """Retourne toute la configuration des alertes SAV (activation, seuils en jours, intervalle)."""
+        cached = self._cache_get("config_alertes")
+        if cached is not None:
+            return dict(cached)
         with self._connection() as conn:
             pmap = {
                 r["cle"]: r["valeur"]
                 for r in conn.execute("SELECT cle, valeur FROM sav_parametres WHERE cle LIKE 'alerte_%'").fetchall()
             }
-        return {
+        res = {
             "active_br": pmap.get("alerte_active_br", "1") == "1",
             "active_reparation": pmap.get("alerte_active_reparation", "1") == "1",
             "active_livraison": pmap.get("alerte_active_livraison", "1") == "1",
@@ -5116,6 +5217,8 @@ class SAVDatabase:
             "seuil_devis_jours": int(pmap.get("alerte_seuil_devis_jours", "5")),
             "intervalle_min": max(1, int(pmap.get("alerte_intervalle_min", "5"))),
         }
+        self._cache_set("config_alertes", res)
+        return dict(res)
 
     def set_config_alertes(self, cfg: Dict[str, Any]) -> None:
         """Enregistre la configuration des alertes SAV dans `sav_parametres`."""
@@ -5139,6 +5242,7 @@ class SAVDatabase:
                     "ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
                     (cle, val),
                 )
+        self.invalider_cache_referentiels("config_alertes")
 
     def detecter_alertes(
         self,

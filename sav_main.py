@@ -934,11 +934,14 @@ class SAVMainWindow(QMainWindow):
         page = max(1, self._page_courante)
 
         def _fetch_page() -> Dict[str, Any]:
-            total = self.db.compter_reclamations(**flt)
+            offset = (page - 1) * page_size
+            rows, total = self.db.lister_reclamations_paginees(limit=page_size, offset=offset, **flt)
             total_pages = max(1, (total + page_size - 1) // page_size)
             eff_page = min(page, total_pages)
-            offset = (eff_page - 1) * page_size
-            rows = self.db.lister_reclamations(limit=page_size, offset=offset, **flt)
+            if eff_page != page and total > 0:
+                rows, total = self.db.lister_reclamations_paginees(
+                    limit=page_size, offset=(eff_page - 1) * page_size, **flt
+                )
             return {"rows": rows, "total": total, "page": eff_page, "page_size": page_size, "total_pages": total_pages}
 
         worker = AsyncWorker(_fetch_page)
