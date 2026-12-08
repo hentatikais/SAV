@@ -20,7 +20,9 @@ Exemples d'utilisation :
 from __future__ import annotations
 
 import argparse
+import collections
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -66,6 +68,7 @@ def _common_nuitka_args(
     description: str,
     output_name: str,
     show_scons: bool = False,
+    progress_only: bool = False,
 ) -> List[str]:
     args = [
         sys.executable,
@@ -85,6 +88,8 @@ def _common_nuitka_args(
     ]
     if show_scons:
         args.extend(["--show-progress", "--show-scons"])
+    elif progress_only:
+        args.append("--show-progress")
     if compiler == "mingw64":
         args.append("--mingw64")
     elif compiler == "msvc":
@@ -100,6 +105,7 @@ def build_desktop_cmd(
     compiler: Optional[str],
     icon: Optional[Path],
     show_scons: bool = False,
+    progress_only: bool = False,
 ) -> List[str]:
     """Construit la commande Nuitka pour l'application Desktop PySide6 (`SAV_Desktop.exe`)."""
     cmd = _common_nuitka_args(
@@ -111,6 +117,7 @@ def build_desktop_cmd(
         description="Module SAV Desktop (MEUBLES CINQ ETOILES)",
         output_name="SAV_Desktop.exe",
         show_scons=show_scons,
+        progress_only=progress_only,
     )
     cmd.extend(
         [
@@ -168,6 +175,7 @@ def build_mobile_cmd(
     compiler: Optional[str],
     icon: Optional[Path],
     show_scons: bool = False,
+    progress_only: bool = False,
 ) -> List[str]:
     """Construit la commande Nuitka pour l'API Mobile Terrain (`SAV_Serveur_Mobile.exe`)."""
     cmd = _common_nuitka_args(
@@ -179,6 +187,7 @@ def build_mobile_cmd(
         description="Module SAV Serveur Mobile PWA (127.0.0.1:8000)",
         output_name="SAV_Serveur_Mobile.exe",
         show_scons=show_scons,
+        progress_only=progress_only,
     )
     cmd.extend(
         [
@@ -234,14 +243,57 @@ def build_mobile_cmd(
     return cmd
 
 
-def _run_cmd(cmd: List[str], label: str, dry_run: bool) -> None:
-    print(f"\n{'=' * 72}\n[NUITKA] {label}\n{'=' * 72}")
-    print(" ".join(f'"{c}"' if " " in c else c for c in cmd))
+_PCT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+
+
+def _run_cmd(cmd: List[str], label: str, dry_run: bool, *, progress_only: bool = False) -> None:
+    print(f"\n{'=' * 72}\n[NUITKA] {label}\n{'=' * 72}", flush=True)
+    if not progress_only:
+        print(" ".join(f'"{c}"' if " " in c else c for c in cmd), flush=True)
     if dry_run:
+        if progress_only:
+            print(" ".join(f'"{c}"' if " " in c else c for c in cmd), flush=True)
         return
-    result = subprocess.run(cmd, cwd=str(ROOT_DIR), check=False)
-    if result.returncode != 0:
-        raise SystemExit(f"[ERREUR] La compilation Nuitka ({label}) a échoué (code {result.returncode}).")
+    if not progress_only:
+        result = subprocess.run(cmd, cwd=str(ROOT_DIR), check=False)
+        if result.returncode != 0:
+            raise SystemExit(f"[ERREUR] La compilation Nuitka ({label}) a échoué (code {result.returncode}).")
+        return
+
+    # Mode --progress-only : affiche uniquement les paliers de pourcentage (sans noyer les logs CI)
+    tail: collections.deque[str] = collections.deque(maxlen=40)
+    last_pct_bucket = -1
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(ROOT_DIR),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+    assert proc.stdout is not None
+    for raw in proc.stdout:
+        line = raw.strip()
+        if not line:
+            continue
+        tail.append(line)
+        m = _PCT_RE.search(line)
+        if m:
+            pct = int(float(m.group(1)))
+            bucket = pct // 5 * 5
+            if bucket != last_pct_bucket or pct == 100:
+                last_pct_bucket = bucket
+                print(f"[{label}] Avancement : {pct}%", flush=True)
+        elif "Successfully created" in line:
+            print(f"[{label}] Avancement : 100% — Terminé.", flush=True)
+    rc = proc.wait()
+    if rc != 0:
+        print("\n--- Dernières lignes de sortie en erreur ---", flush=True)
+        for ln in tail:
+            print(ln, flush=True)
+        raise SystemExit(f"[ERREUR] La compilation Nuitka ({label}) a échoué (code {rc}).")
 
 
 def _prepare_dist_helpers(mode: str, target: str) -> None:
@@ -508,6 +560,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Affiche la progression Nuitka et les détails de compilation SCons/MSVC.",
     )
     parser.add_argument(
+        "--progress-only",
+        action="store_true",
+        help="N'affiche que le pourcentage d'avancement de la compilation Nuitka (logs CI propres).",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Affiche les commandes sans lancer la compilation.",
@@ -532,16 +589,32 @@ def main(argv: Optional[List[str]] = None) -> None:
     if not skip_compile:
         if args.target in ("all", "desktop"):
             _run_cmd(
-                build_desktop_cmd(args.mode, args.jobs, compiler, args.icon, show_scons=args.show_scons),
+                build_desktop_cmd(
+                    args.mode,
+                    args.jobs,
+                    compiler,
+                    args.icon,
+                    show_scons=args.show_scons,
+                    progress_only=args.progress_only,
+                ),
                 label="Application Desktop (SAV_Desktop.exe)",
                 dry_run=args.dry_run,
+                progress_only=args.progress_only,
             )
 
         if args.target in ("all", "mobile"):
             _run_cmd(
-                build_mobile_cmd(args.mode, args.jobs, compiler, args.icon, show_scons=args.show_scons),
+                build_mobile_cmd(
+                    args.mode,
+                    args.jobs,
+                    compiler,
+                    args.icon,
+                    show_scons=args.show_scons,
+                    progress_only=args.progress_only,
+                ),
                 label="Serveur Mobile PWA (SAV_Serveur_Mobile.exe)",
                 dry_run=args.dry_run,
+                progress_only=args.progress_only,
             )
             if not args.dry_run and args.mode == "standalone":
                 src_dist = DIST_DIR / "mobile" / "mobile_server_entry.dist"
