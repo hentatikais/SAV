@@ -105,6 +105,8 @@ class AlertToastBanner(QWidget):
             | Qt.WindowType.WindowDoesNotAcceptFocus,
         )
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setObjectName("alertToastBanner")
         self._on_click = on_click
         self.setFixedWidth(420)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -115,7 +117,7 @@ class AlertToastBanner(QWidget):
 
         hdr = QHBoxLayout()
         self.lbl_title = QLabel("")
-        self.lbl_title.setStyleSheet("font-weight: 700; font-size: 10.5pt; color: #FFFFFF;")
+        self.lbl_title.setStyleSheet("background: transparent; font-weight: 700; font-size: 10.5pt; color: #FFFFFF;")
         self.lbl_title.setWordWrap(True)
         btn_close = QPushButton("×")
         btn_close.setFixedSize(22, 22)
@@ -129,11 +131,11 @@ class AlertToastBanner(QWidget):
 
         self.lbl_body = QLabel("")
         self.lbl_body.setWordWrap(True)
-        self.lbl_body.setStyleSheet("color: #F8FAFC; font-size: 9.5pt;")
+        self.lbl_body.setStyleSheet("background: transparent; color: #F8FAFC; font-size: 9.5pt;")
         lay.addWidget(self.lbl_body)
 
         self.lbl_hint = QLabel("")
-        self.lbl_hint.setStyleSheet("color: #CBD5E1; font-size: 8.5pt; font-style: italic;")
+        self.lbl_hint.setStyleSheet("background: transparent; color: #CBD5E1; font-size: 8.5pt; font-style: italic;")
         lay.addWidget(self.lbl_hint)
 
         self._hide_timer = QTimer(self)
@@ -158,7 +160,8 @@ class AlertToastBanner(QWidget):
         bg = "#991B1B" if is_critical else "#1E293B"
         border = "#EF4444" if is_critical else "#F59E0B"
         self.setStyleSheet(
-            f"AlertToastBanner {{ background-color: {bg}; border: 2px solid {border}; border-radius: 8px; }}"
+            f"QWidget#alertToastBanner {{ background-color: {bg}; border: 2px solid {border}; border-radius: 8px; }}"
+            "QWidget#alertToastBanner QLabel { background-color: transparent; border: none; }"
         )
         self.lbl_title.setText(title)
         self.lbl_body.setText(message)

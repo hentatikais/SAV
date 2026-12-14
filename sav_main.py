@@ -609,6 +609,14 @@ class SAVMainWindow(QMainWindow):
 
         if self._total_dossiers_filtres == 0:
             self.lbl_pagination.setText(tr("page.zero", lang))
+        if hasattr(self, "lbl_app_version"):
+            from app_updater import get_current_app_version
+
+            if lang == "ar":
+                mode_lbl = "عميل بعيد" if self.db.is_turso else "خادم محلي"
+            else:
+                mode_lbl = "Client Distant" if self.db.is_turso else "Serveur Local"
+            self.lbl_app_version.setText(f"v{get_current_app_version()} · {mode_lbl}")
         if getattr(self, "_rows_cache", None):
             self._populate_table(self._rows_cache)
         if getattr(self, "_last_mobile_probe", None) is not None:
