@@ -2689,18 +2689,182 @@ def test_windows_service_wrapper_binpath_et_constants(tmp_path: Path) -> None:
     assert str(tmp_path.resolve()) in bp
 
 
+def test_tray_quick_action_enlevement_vers_recu_usine(sav_db_path: Path, tmp_path: Path) -> None:
+    """Vérifie que l'action rapide ENLEVEMENT_PLANIFIE -> RECU_USINE fonctionne sans WorkflowError ni échec PDF BR."""
+    from models import SAVClient, SAVDocument, SAVReclamation, SAVReclamationLigne, SAVUtilisateur, TypeDocument
+    from ui.tray_alert_agent import execute_quick_alert_action
+
+    db = SAVDatabase(sav_db_path)
+    resp = db.creer_utilisateur(
+        SAVUtilisateur(login="resp_be", nom_complet="Resp BE", role=RoleUtilisateur.RESPONSABLE_SAV),
+        "RespPass!1",
+    )
+    rec = db.creer_reclamation(
+        SAVReclamation(
+            numero_dossier="",
+            source_origine=SourceOrigine.CLIENT_ERP,
+            mode_intervention=ModeIntervention.RETOUR_USINE,
+            client=SAVClient(code_client_erp="CLI-TRAY-BE", nom_raison_sociale="Client BE Tray", telephone="22222222"),
+            lignes=[
+                SAVReclamationLigne(
+                    type_ligne=TypeLigne.ARTICLE_ERP,
+                    code_article_erp="ART-BE-1",
+                    designation="Table BE",
+                    type_garantie_calcule=TypeGarantie.SOUS_GARANTIE,
+                    type_garantie_retenu=TypeGarantie.SOUS_GARANTIE,
+                )
+            ],
+        ),
+        utilisateur="accueil",
+    )
+    assert rec.id_reclamation is not None
+    rec = db.changer_statut(
+        rec.id_reclamation,
+        StatutDossier.ENLEVEMENT_PLANIFIE,
+        "accueil",
+        RoleUtilisateur.ACCUEIL,
+        rec.row_version,
+    )
+    assert rec.id_reclamation is not None
+    db.creer_document(
+        SAVDocument(id_reclamation=rec.id_reclamation, type_document=TypeDocument.BON_ENLEVEMENT, numero_document=""),
+        utilisateur="accueil",
+    )
+    pdf_dir = tmp_path / "pdfs_be"
+    res = execute_quick_alert_action(db, rec.id_reclamation, resp, generate_pdf=True, output_dir=pdf_dir)
+    assert res["executed"] is True
+    assert res["new_status"] == StatutDossier.RECU_USINE.value
+    assert res["pdf_path"] is not None and Path(res["pdf_path"]).exists()
 
 
+def test_updater_mobile_server_sync_et_securite_zip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Vérifie l'URL d'archive mobile, la protection zip-slip et la synchro Desktop -> Serveur Mobile."""
+    import zipfile
+    from types import SimpleNamespace
+
+    import app_updater
+
+    assert (
+        app_updater._resolve_mobile_archive_url("https://github.com/hentatikais/SAV", "v0.1.0-beta.4")
+        == "https://github.com/hentatikais/SAV/releases/download/v0.1.0-beta.4/SAV_Serveur_Mobile-win.zip"
+    )
+    assert (
+        app_updater._resolve_mobile_archive_url("http://192.168.1.140:9000/updates/", "0.1.0-beta.4")
+        == "http://192.168.1.140:9000/updates/SAV_Serveur_Mobile-win.zip"
+    )
+
+    bad_zip = tmp_path / "bad.zip"
+    with zipfile.ZipFile(bad_zip, "w") as zf:
+        zf.writestr("../../outside.txt", "evil")
+    with pytest.raises(ValueError, match="path traversal"):
+        app_updater._extract_mobile_archive_safe(bad_zip, tmp_path / "out_bad")
+
+    good_zip = tmp_path / "good.zip"
+    with zipfile.ZipFile(good_zip, "w") as zf:
+        zf.writestr("mobile/mobile_api.dist/SAV_Serveur_Mobile.exe", b"exe")
+        zf.writestr("mobile_web/index.html", "<html></html>")
+    out_good = tmp_path / "out_good"
+    app_updater._extract_mobile_archive_safe(good_zip, out_good)
+    assert (out_good / "mobile" / "mobile_api.dist" / "SAV_Serveur_Mobile.exe").is_file()
+    assert (out_good / "mobile_web" / "index.html").is_file()
+
+    calls: list = []
+
+    class _FakeMgr:
+        def download_updates(self, info: object, cb: object = None) -> None:
+            calls.append("download_desktop")
+
+        def apply_updates_and_restart(self, info: object) -> None:
+            calls.append("restart_desktop")
+
+    fake_info = SimpleNamespace(TargetFullRelease=SimpleNamespace(Version="0.1.0-beta.4"))
+
+    # Cas 1 : Poste Serveur -> met à jour le serveur mobile AVANT redémarrage Desktop
+    srv_wd = tmp_path / "srv_install"
+    (srv_wd / "mobile" / "mobile_api.dist").mkdir(parents=True)
+    (srv_wd / "mobile" / "mobile_api.dist" / "SAV_Serveur_Mobile.exe").write_bytes(b"old")
+    monkeypatch.setattr(app_updater, "detect_local_mobile_workdir", lambda: srv_wd)
+    monkeypatch.setattr(
+        app_updater,
+        "update_local_mobile_server",
+        lambda ver, **kw: calls.append(("update_mobile", ver)) or {"updated": True},
+    )
+    app_updater.download_and_apply_update(_FakeMgr(), fake_info)
+    assert calls == ["download_desktop", ("update_mobile", "0.1.0-beta.4"), "restart_desktop"]
+
+    # Cas 2 : Poste Client Distant -> ne touche pas au serveur mobile
+    calls.clear()
+    monkeypatch.setattr(app_updater, "detect_local_mobile_workdir", lambda: None)
+    app_updater.download_and_apply_update(_FakeMgr(), fake_info)
+    assert calls == ["download_desktop", "restart_desktop"]
 
 
+def test_tray_alerts_ar_translation_et_session_desktop(sav_db_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Vérifie la traduction AR complète des alertes, l'alignement RTL et le partage de session Desktop."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
 
+    import windows_notifications
+    from i18n import get_langue, set_langue
+    from models import SAVUtilisateur
+    from ui.tray_alert_agent import TrayAlertPopupDialog
 
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
 
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    db = SAVDatabase(sav_db_path)
+    u = db.creer_utilisateur(
+        SAVUtilisateur(login="chef.sav", nom_complet="Chef SAV", role=RoleUtilisateur.RESPONSABLE_SAV),
+        "ChefPass!1",
+    )
+    db.set_langue_interface("ar")
+    set_langue("ar")
+    windows_notifications.write_active_desktop_session("chef.sav")
+    assert windows_notifications.read_active_desktop_session() == "chef.sav"
 
-
-
-
-
+    try:
+        popup = TrayAlertPopupDialog(lambda: db, lambda: None)
+        popup.set_alertes(
+            [
+                {
+                    "id_reclamation": 1,
+                    "numero_dossier": "SAV-2026-0003",
+                    "client": "AMENI RACHED",
+                    "telephone": "23829356",
+                    "statut_global": "BON_RETOUR_EMIS",
+                    "type_alerte": "BR_NON_EFFECTUE",
+                    "gravite": "ATTENTION",
+                    "jours_retard": 3,
+                    "message": "BR émis mais matériel non réceptionné en usine (3 j)",
+                },
+                {
+                    "id_reclamation": 2,
+                    "numero_dossier": "SAV-2026-0001",
+                    "client": "HAMZA BEN",
+                    "telephone": "",
+                    "statut_global": "RECU_USINE",
+                    "type_alerte": "RETARD_REPARATION",
+                    "gravite": "CRITIQUE",
+                    "jours_retard": 7,
+                    "message": "En atelier depuis 7 j sans fin de réparation (seuil 7 j)",
+                },
+            ]
+        )
+        assert popup.layoutDirection() == Qt.LayoutDirection.RightToLeft
+        assert "تنبيهات" in popup.windowTitle()
+        assert "متصل" in popup.lbl_user.text() and u.nom_complet in popup.lbl_user.text()
+        it0 = popup.tbl.item(0, 4)
+        it1 = popup.tbl.item(1, 4)
+        hdr5 = popup.tbl.horizontalHeaderItem(5)
+        assert it0 is not None and "وصل الإرجاع صادر" in it0.text()
+        assert it1 is not None and "في الورشة منذ 7 يوم" in it1.text()
+        assert hdr5 is not None and hdr5.text() == "إجراءات سريعة"
+    finally:
+        windows_notifications.clear_active_desktop_session()
+        assert windows_notifications.read_active_desktop_session() is None
+        set_langue("fr")
+        assert get_langue() == "fr"
 
 
 

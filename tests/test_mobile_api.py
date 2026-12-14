@@ -93,9 +93,13 @@ def test_mobile_api_workflow_isolation_audio_photos_et_br(sav_db_path: Path, tmp
         row_version=rec.row_version,
     )
 
-    stt_mock = LocalSTTService(
-        transcribe_backend=lambda p, l: ("mecanisme casse a ramener a l atelier", "fr", 11.2)
-    )
+    captured_lang_hints: list = []
+
+    def _mock_stt(p: str, lang_hint: str | None) -> tuple[str, str, float]:
+        captured_lang_hints.append(lang_hint)
+        return ("mecanisme casse a ramener a l atelier", lang_hint or "fr", 11.2)
+
+    stt_mock = LocalSTTService(transcribe_backend=_mock_stt)
     app = create_mobile_app(
         db=db,
         stt=stt_mock,
@@ -126,13 +130,15 @@ def test_mobile_api_workflow_isolation_audio_photos_et_br(sav_db_path: Path, tmp
         constats = client.get("/api/visites/constats-rapides", headers=h1).json()
         assert len(constats) >= 5
 
-        # Upload audio -> transcription locale faster-whisper + archivage disque AUDIO_CR
+        # Upload audio avec choix de langue mobile ('langue') -> transmis au backend STT
         r_aud = client.post(
             f"/api/visites/{rec.id_reclamation}/audio-cr",
             headers=h1,
+            data={"langue": "ar-tn"},
             files={"audio": ("memo.webm", b"WEBM_FAKE_CONTENT_1234", "audio/webm")},
         )
         assert r_aud.status_code == 200
+        assert captured_lang_hints[-1] == "ar-tn"
         aud_json = r_aud.json()
         assert aud_json["transcription_brute"] == "mecanisme casse a ramener a l atelier"
         assert (tmp_media_dir / "audio" / aud_json["nom_fichier"]).exists()
@@ -182,6 +188,32 @@ def test_mobile_api_workflow_isolation_audio_photos_et_br(sav_db_path: Path, tmp
         assert pdf_resp.status_code == 200
         assert pdf_resp.content.startswith(b"%PDF-")
         assert client.get(br_data["pdf_url"], headers=h2).status_code == 403
+
+        # Confirmation enlèvement refusée (400) si le dossier n'est ni ENLEVEMENT_PLANIFIE ni BON_RETOUR_EMIS
+        rec_cur = db.get_reclamation(rec.id_reclamation)
+        assert rec_cur is not None
+        rec_recu = db.changer_statut(
+            rec.id_reclamation,
+            StatutDossier.RECU_USINE,
+            utilisateur="accueil",
+            role=RoleUtilisateur.ACCUEIL,
+            row_version=rec_cur.row_version,
+        )
+        r_bad_enlev = client.post(
+            f"/api/visites/{rec.id_reclamation}/enlevement",
+            headers=h1,
+            json={"row_version": rec_recu.row_version},
+        )
+        assert r_bad_enlev.status_code == 400
+
+        # Si le PDF a été créé sur un autre poste (chemin introuvable sur le serveur), il est régénéré à la volée (200 et non 404)
+        db.maj_chemin_pdf_document(int(br_data["id_document"]), r"C:\autre_pc\inexistant\BR-REMOTE.pdf")
+        local_pdf = tmp_media_dir / "pdfs" / f"{br_data['numero_document']}.pdf"
+        if local_pdf.exists():
+            local_pdf.unlink()
+        pdf_regen = client.get(br_data["pdf_url"], headers=h1)
+        assert pdf_regen.status_code == 200
+        assert pdf_regen.content.startswith(b"%PDF-")
 
     stt_mock.shutdown()
 

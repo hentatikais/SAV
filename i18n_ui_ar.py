@@ -24,6 +24,84 @@ UI_FR_TO_AR: Dict[str, str] = {
     "+ Nouveau": "+ جديد",
     "Annuler": "إلغاء",
     "Fermer": "إغلاق",
+    "🔔 Alertes SAV — Actions Rapides": "🔔 تنبيهات الصيانة — إجراءات سريعة",
+    "👤 Non connecté (connexion demandée à la 1re action)": "👤 غير متصل (سيُطلب تسجيل الدخول عند أول إجراء)",
+    "👤 Connexion": "👤 تسجيل الدخول",
+    "🖨 Imprimer / aperçu PDF après action": "🖨 طباعة / معاينة PDF بعد الإجراء",
+    "🔄 Actualiser": "🔄 تحديث",
+    "📂 Ouvrir Module SAV": "📂 فتح وحدة الصيانة",
+    "Chargement des alertes...": "جارٍ تحميل التنبيهات...",
+    "Actions rapides": "إجراءات سريعة",
+    "Alerte": "التنبيه",
+    "Client / Tél": "الحريف / الهاتف",
+    "✅ Aucune alerte active sur le serveur SAV.": "✅ لا توجد تنبيهات نشطة على خادم الصيانة.",
+    "🔴 CRITIQUE": "🔴 حرج",
+    "🟠 ATTENTION": "🟠 تنبيه",
+    "📦 Marquer Reçu Usine": "📦 تأكيد الاستلام بالمصنع",
+    "📦 Émettre BR-": "📦 إصدار وصل إرجاع BR-",
+    "🔍 Démarrer Diagnostic": "🔍 بدء التشخيص",
+    "🔧 En réparation": "🔧 قيد الإصلاح",
+    "✅ Marquer Réparé": "✅ تم الإصلاح",
+    "🚚 Clôturer & Livrer": "🚚 إغلاق وتسليم",
+    "📅 Ouvrir RDV / Visite": "📅 فتح الموعد / الزيارة",
+    "📄 Ouvrir Devis": "📄 فتح العرض",
+    "⚙️ Traiter...": "⚙️ معالجة...",
+    "🔔 Afficher les alertes": "🔔 عرض التنبيهات",
+    "🔄 Actualiser maintenant": "🔄 تحديث الآن",
+    "👤 Connexion / Changer d'utilisateur": "👤 تسجيل الدخول / تغيير المستخدم",
+    "❌ Quitter l'agent d'alertes": "❌ إغلاق وكيل التنبيهات",
+    "Module SAV — Agent d'alertes actif": "وحدة الصيانة — وكيل التنبيهات نشط",
+    "Module SAV — Aucune alerte active": "وحدة الصيانة — لا توجد تنبيهات نشطة",
+    "Module SAV — Serveur momentanément injoignable": "وحدة الصيانة — الخادم غير متاح مؤقتاً",
+    "Connexion — Agent d'Alertes SAV": "تسجيل الدخول — وكيل تنبيهات الصيانة",
+    "Identifiez-vous pour exécuter et tracer les actions SAV :": "سجّل الدخول لتنفيذ إجراءات الصيانة وتوثيقها :",
+    "Identifiant :": "المعرف :",
+    "Identifiant SAV": "معرف الصيانة",
+    "Mot de passe :": "كلمة المرور :",
+    "Mot de passe": "كلمة المرور",
+    "Se connecter": "تسجيل الدخول",
+    "Veuillez saisir votre identifiant et mot de passe.": "يرجى إدخال المعرف وكلمة المرور.",
+    "Identifiant ou mot de passe incorrect.": "المعرف أو كلمة المرور غير صحيحة.",
+    "Ouvrir le workflow complet de transition & documents": "فتح مسار المعالجة والوثائق الكامل",
+    "Aperçu & impression PDF immédiate du document": "معاينة وطباعة ملف PDF للوثيقة فوراً",
+    "Cliquez pour ouvrir les alertes SAV": "انقر لفتح تنبيهات الصيانة",
+    # --- Audit complet fenêtres, onglets, tooltips & dialogues ---
+    "Afficher les alertes SAV actives": "عرض تنبيهات الصيانة النشطة",
+    "Basculer la langue Français / Arabe (RTL)": "تبديل اللغة الفرنسية / العربية",
+    "➡ Ouvrir le Wizard du dossier": "➡ فتح معالج الملف",
+    "🖨 Aperçu / Imprimer PDF du dossier": "🖨 معاينة / طباعة PDF للملف",
+    "Serveur SAV inaccessible": "خادم الصيانة غير متاح",
+    "Échec de la sauvegarde SQLite automatique au démarrage.": "فشل النسخ الاحتياطي التلقائي لقاعدة SQLite عند التشغيل.",
+    "Action rapide": "إجراء سريع",
+    "Erreur impression PDF": "خطأ في طباعة PDF",
+    "Connexion serveur": "الاتصال بالخادم",
+    "Introuvable": "غير موجود",
+    "Action refusée": "إجراء مرفوض",
+    "Erreur workflow": "خطأ في مسار العمل",
+    "Camion par défaut du chauffeur (unique par chauffeur)": "الشاحنة الافتراضية للسائق (وحيدة لكل سائق)",
+    "📋 Clé d'accès DB copiée dans le presse-papiers.": "📋 تم نسخ مفتاح وصول قاعدة البيانات إلى الحافظة.",
+    "Renseignez l'URL Turso Cloud avant d'activer le mode Turso.": "أدخل رابط Turso Cloud قبل تفعيل وضع Turso.",
+    "Renseignez l'URL Turso et le Auth Token avant de lancer la migration.": "أدخل رابط Turso ومفتاح الوصول قبل بدء الترحيل.",
+    "Migration Turso réussie": "تم ترحيل Turso بنجاح",
+    "Enregistrer un mémo vocal via le micro Windows et transcrire localement (faster-whisper)": "تسجيل مذكرة صوتية عبر الميكروفون وتحويلها محلياً إلى نص",
+    "Langue de dictée vocale (Whisper local)": "لغة الإملاء الصوتي (Whisper محلي)",
+    "🇹🇳 Tunisien / Arabe": "🇹🇳 تونسي / عربي",
+    "🇫🇷 Français": "🇫🇷 فرنسي",
+    "🌐 Auto (FR / TN)": "🌐 تلقائي (FR / TN)",
+    "Nouveau technicien": "فني جديد",
+    "Nom complet du technicien :": "الاسم الكامل للفني :",
+    "Spécialité (ex: Salon, Bois, Mécanisme) :": "التخصص (مثال: صالون، خشب، ميكانيزم) :",
+    "Double-cliquez sur un article du BC pour l'ajouter immédiatement au dossier SAV.": "انقر مرتين على مادة من الطلبية لإضافتها فوراً إلى ملف الصيانة.",
+    "Ajouter un nouveau technicien visite domicile": "إضافة فني زيارة منزلية جديد",
+    "Ajouter un nouveau technicien usine / atelier": "إضافة فني مصنع / ورشة جديد",
+    "Ajouter un nouveau chauffeur dans le référentiel": "إضافة سائق جديد إلى القائمة",
+    "Ajouter un nouveau camion / matricule dans le référentiel": "إضافة شاحنة / ترقيم جديد إلى القائمة",
+    "Dossier clôturé ou annulé : rouvrez le dossier (RG-24) avant régularisation.": "الملف مغلق أو ملغى: أعد فتح الملف (RG-24) قبل التسوية.",
+    "Clôture rapide 1-clic (Option C) : enchaîne les étapes techniques jusqu'à CLOTURE_LIVRE et génère le Bon de Livraison BL-SAV- (verrou RG-30 vérifié).": "إغلاق سريع بنقرة واحدة: يمرّ بالمراحل التقنية حتى الإغلاق والتسليم ويُصدر وصل التسليم BL-SAV-.",
+    "Dossier 100 % sous garantie : aucun devis requis. Si la panne est hors garantie, requalifiez la ligne en HORS_GARANTIE via « ✎ Compléter / Régulariser ».": "ملف تحت الضمان 100%: لا يتطلب عرض أسعار. إذا كان العطب خارج الضمان، عدّل السطر عبر «✎ إكمال / تسوية».",
+    "Votre profil n'a pas la permission de gérer les devis (document:devis).": "صلاحيات حسابك لا تسمح بإدارة عروض الأسعار (document:devis).",
+    "Refus du devis": "رفض عرض السعر",
+    "Dérogation de remise (RG-30)": "استثناء التسليم دون خلاص (RG-30)",
     "Enregistrer": "حفظ",
     "Enregistrer & Connecter": "حفظ واتصال",
     "Retirer": "حذف",
@@ -49,6 +127,7 @@ UI_FR_TO_AR: Dict[str, str] = {
     "🚚 PDF BE-": "🚚 PDF وصل الرفع",
     "✅ PDF BL-SAV-": "✅ PDF وصل التسليم",
     "📋 Accusé PC-SAV-": "📋 وصل الاستلام PC-SAV-",
+    "📋 PDF PC-SAV-": "📋 PDF وصل الاستلام",
     "🏠 Fiche Visite": "🏠 بطاقة الزيارة",
     "Étiquette QR": "ملصق QR",
     "✎ Compléter / Régulariser": "✎ إكمال / تسوية",
@@ -124,6 +203,30 @@ UI_FR_TO_AR: Dict[str, str] = {
     "🚨 Alertes": "🚨 التنبيهات",
     "Workflow, Constats & Thème": "المسار، المعاينات والمظهر",
     "☁️ Multi-Postes (Turso)": "☁️ تعدد الحواسيب (Turso)",
+    "☁️ Multi-Postes (Tailscale)": "☁️ تعدد الحواسيب (Tailscale)",
+    "Configurez ce poste en mode <b>Serveur Principal (100 % local)</b> ou <b>Poste Client Distant</b> (protocole <b>libSQL / Hrana v2 HTTPS</b> via Tailscale — compatible serveur local intégré, <code>sqld</code> ou Turso — sans ouverture de port ni partage de dossier).": "اضبط هذا الحاسوب في وضع <b>الخادم الرئيسي (محلي 100%)</b> أو <b>حاسوب عميل بعيد</b> (بروتوكول <b>libSQL / Hrana v2 HTTPS</b> عبر Tailscale — متوافق مع الخادم المحلي المدمج أو Turso — دون فتح منافذ أو مشاركة مجلدات).",
+    "🔑 Accès Serveur Principal (à copier sur les postes distants)": "🔑 وصول الخادم الرئيسي (للنسخ على الحواسيب البعيدة)",
+    "Clé d'accès DB (serveur) :": "مفتاح وصول قاعدة البيانات (الخادم) :",
+    "📋 Copier la clé": "📋 نسخ المفتاح",
+    "URL à saisir sur un poste distant : <code>https://&lt;votre-pc-serveur&gt;.ts.net/api/db</code> (avec la clé ci-dessus).": "الرابط المطلوب إدخاله على الحاسوب البعيد : <code>https://&lt;votre-pc-serveur&gt;.ts.net/api/db</code> (مع المفتاح أعلاه).",
+    "URL à saisir sur un poste distant : https://<votre-pc-serveur>.ts.net/api/db (avec la clé ci-dessus).": "الرابط المطلوب إدخاله على الحاسوب البعيد : https://<votre-pc-serveur>.ts.net/api/db (مع المفتاح أعلاه).",
+    "Serveur Distant libSQL / Hrana HTTPS (via Tailscale)": "خادم بعيد libSQL / Hrana HTTPS (عبر Tailscale)",
+    "URL Serveur DB (Hrana) :": "رابط خادم قاعدة البيانات (Hrana) :",
+    "Clé d'accès DB :": "مفتاح وصول قاعدة البيانات :",
+    "Clé déjà chiffrée DPAPI (laisser vide pour conserver)": "المفتاح مشفر مسبقاً بـ DPAPI (اتركه فارغاً للاحتفاظ به)",
+    "URL Mises à jour (Velopack) :": "رابط التحديثات (Velopack) :",
+    "Alertes poste réseau :": "تنبيهات الحاسوب الشبكي :",
+    "🔔 Afficher les alertes Windows en arrière-plan au démarrage (app fermée — postes réseau)": "🔔 إظهار تنبيهات Windows في الخلفية عند التشغيل (عند إغلاق التطبيق — حواسيب الشبكة)",
+    "🔄 Vérifier les mises à jour": "🔄 التحقق من التحديثات",
+    "Actif": "نشط",
+    "Inactif": "غير نشط",
+    "Réglage effectué sur place": "تم التعديل في عين المكان",
+    "Mécanisme bloqué / défectueux": "ميكانيزم معطّل / متوقف",
+    "Tissu ou couture endommagé": "قماش أو خياطة متضررة",
+    "Structure / bois fissuré": "هيكل / خشب متشقق",
+    "Pièce de rechange à commander": "قطعة غيار مطلوبة للطلب",
+    "Dommage client / hors garantie": "ضرر من الحريف / خارج الضمان",
+    "Retour atelier indispensable": "الإرجاع إلى الورشة ضروري",
     "☁️ Connexion Base SAV & Poste Distant": "☁️ اتصال قاعدة البيانات والحاسوب البعيد",
     "Profil du poste :": "نوع الحاسوب :",
     "Moteur base SAV :": "محرك قاعدة البيانات :",
@@ -134,9 +237,16 @@ UI_FR_TO_AR: Dict[str, str] = {
     "💾 Enregistrer la configuration": "💾 حفظ الإعدادات",
     "🚀 Migrer ma base locale vers Turso": "🚀 ترحيل القاعدة المحلية إلى Turso",
     "Poste Serveur Principal (Desktop + Serveur Mobile/STT)": "حاسوب الخادم الرئيسي (المكتب + خادم الهاتف والصوت)",
+    "Poste Serveur Principal (Desktop + Serveur Mobile/DB/STT)": "حاسوب الخادم الرئيسي (المكتب + خادم الهاتف/القاعدة/الصوت)",
     "Poste Client Distant (Desktop seul + Tailscale)": "حاسوب عميل بعيد (المكتب فقط + Tailscale)",
     "SQLite local (data/sav.db)": "SQLite محلي (data/sav.db)",
+    "SQLite local (data/sav.db — sur le PC Serveur)": "SQLite محلي (data/sav.db — على حاسوب الخادم)",
     "Turso Cloud (libSQL HTTPS multi-postes)": "Turso Cloud (سحابي متعدد الحواسيب)",
+    "Mise à jour disponible": "يتوفر تحديث جديد",
+    "Mise à jour Serveur Mobile requise": "تحديث خادم الهاتف مطلوب",
+    "⬆ Installer & redémarrer": "⬆ تثبيت وإعادة التشغيل",
+    "Téléchargement...": "جاري التنزيل...",
+    "Erreur mise à jour": "خطأ في التحديث",
 
     # --- Onglets Planning, KPI, Pilotage ---
     "Vue Jour": "عرض يومي",
@@ -159,6 +269,19 @@ UI_FR_TO_AR: Dict[str, str] = {
     "Période personnalisée": "فترة مخصصة",
     "Fournisseurs : Sous garantie uniquement": "الموردون : تحت الضمان فقط",
     "Aucun rendez-vous sur cette période.": "لا توجد مواعيد في هذه الفترة.",
+    "VISITE": "زيارة منزلية",
+    "ENLEVEMENT": "رفع بالشاحنة",
+    "LIVRAISON": "تسليم",
+    "PLANIFIE": "مبرمج",
+    "REALISE": "منجز",
+    "CLIENT_ABSENT": "الحريف غائب",
+    "REPORTE": "مؤجّل",
+    "Ouverture → Visite effectuée": "الفتح ← تمت الزيارة",
+    "Ouverture → Réception usine": "الفتح ← الاستلام بالمصنع",
+    "Réception usine → Réparé (atelier)": "الاستلام بالمصنع ← تم الإصلاح (الورشة)",
+    "Réparé → Livré / Clôturé": "تم الإصلاح ← مسلّم / مغلق",
+    "Cycle global (Ouverture → Clôture)": "الدورة الشاملة (الفتح ← الإغلاق)",
+    "Non renseigné": "غير محدد",
 
     # --- Titres / Sous-titres Wizard Réclamation & Transition ---
     "Étape 1/4 — Client & Bon de Commande": "المرحلة 1/4 — الحريف ورقم الطلبية",
@@ -492,6 +615,14 @@ UI_FR_TO_AR: Dict[str, str] = {
     "✓ Sous garantie": "✓ تحت الضمان",
     "💳 Payant": "💳 بمقابل",
     "✓ Dossier 100 % sous garantie : aucun devis requis.": "✓ الملف 100% تحت الضمان: لا حاجة لعرض أسعار.",
+    "✅ Dossier 100% sous garantie (gratuit).": "✅ الملف 100% تحت الضمان (مجاني).",
+    "✅ Dossier 100 % sous garantie (gratuit).": "✅ الملف 100% تحت الضمان (مجاني).",
+    "CLOTURE_LIVRE (Livraison / Clôture directe — Émettre BL-SAV-)": "مغلق / مسلّم (تسليم / إغلاق مباشر — إصدار BL-SAV-)",
+    "MAGASIN": "المحل",
+    "TELEPHONE": "الهاتف",
+    "WHATSAPP": "واتساب",
+    "EMAIL": "البريد الإلكتروني",
+    "SHOWROOM": "قاعة العرض",
     "⚠ Aucun devis actif émis pour ce dossier payant. Cliquez sur « Créer / Ouvrir le Devis » pour chiffrer la réparation.": "⚠ لم يصدر عرض أسعار نشط لهذا الملف المدفوع. انقر على « إنشاء / فتح عرض الأسعار ».",
     "✓ Connexion Polysoft enregistrée et active.": "✓ تم حفظ وتفعيل اتصال Polysoft.",
     "Test de connexion SQL Server en cours...": "جارٍ اختبار الاتصال بخادم SQL Server...",
@@ -803,7 +934,505 @@ DYNAMIC_REGEX_AR: List[Tuple[str, str]] = [
         r"^⏳ Chargement du BC (.+) \((.+)\)\.\.\.$",
         r"⏳ جارٍ تحميل الطلبية \1 (\2)...",
     ),
+    (
+        r"^Transition de Statut — (.+) \[Parcours simplifié\]$",
+        r"تغيير الحالة — \1 [مسار مبسّط]",
+    ),
+    (
+        r"^Étape (\d+)/(\d+) — Dossier (.+)$",
+        r"المرحلة \1/\2 — الملف \3",
+    ),
+    (
+        r"^(🖨️?\s*)?Réimprimer (BR-|BE-|BL-SAV-|PC-SAV-|DEV-SAV-) \((.+)\)$",
+        r"\1إعادة طباعة \2 (\3)",
+    ),
+    (
+        r"^(.+) \[Domicile\]$",
+        r"\1 [منزلي]",
+    ),
+    (
+        r"^(.+) \[Usine\]$",
+        r"\1 [مصنع]",
+    ),
+    (
+        r"^(.+) \[Polyvalent\]$",
+        r"\1 [متعدد المهام]",
+    ),
+    (
+        r"^(\d+) BC trouvé(?:s|\(s\))? \((.+)\) — chargement automatique en cours\.\.\.$",
+        r"تم العثور على \1 طلبية (\2) — جارٍ التحميل التلقائي...",
+    ),
+    (
+        r"^(\d+) BC trouvé(?:s|\(s\))?$",
+        r"تم العثور على \1 طلبية",
+    ),
+    (
+        r"^(.+) \(Qté BC: (.+)\) \| SOUS_GARANTIE \(fin: (.+)\)$",
+        r"\1 (الكمية: \2) | تحت الضمان (ينتهي: \3)",
+    ),
+    (
+        r"^(.+) \(Qté BC: (.+)\) \| HORS_GARANTIE \(fin: (.+)\)$",
+        r"\1 (الكمية: \2) | خارج الضمان (انتهى: \3)",
+    ),
+    (
+        r"^(.+) \(Qté BC: (.+)\) \| SOUS_GARANTIE$",
+        r"\1 (الكمية: \2) | تحت الضمان",
+    ),
+    (
+        r"^(.+) \(Qté BC: (.+)\) \| HORS_GARANTIE$",
+        r"\1 (الكمية: \2) | خارج الضمان",
+    ),
+    (
+        r"^(🔔\s*)?Alertes \((\d+)\)$",
+        r"\1التنبيهات (\2)",
+    ),
+    (
+        r"^🔔 (\d+) alerte\(s\) active\(s\) — dont (\d+) critique\(s\)\.$",
+        r"🔔 \1 تنبيه(ات) نشطة — منها \2 حرج(ة).",
+    ),
+    (
+        r"^👤 Connecté : (.+) \((.+)\)$",
+        r"👤 متصل : \1 (\2)",
+    ),
+    (
+        r"^🔔 Afficher les alertes \((\d+)\)$",
+        r"🔔 عرض التنبيهات (\1)",
+    ),
+    (
+        r"^Module SAV — (\d+) alerte\(s\) \((\d+) critique\(s\)\)$",
+        r"وحدة الصيانة — \1 تنبيه(ات) (\2 حرج)",
+    ),
+    (
+        r"^Enlèvement camion prévu le (.+) dépassé de (\d+) j$",
+        r"موعد الرفع بالشاحنة يوم \1 متأخر بـ \2 يوم",
+    ),
+    (
+        r"^Enlèvement planifié non effectué / BR non émis depuis (\d+) j$",
+        r"الرفع المبرمج لم يتم / وصل الإرجاع غير صادر منذ \1 يوم",
+    ),
+    (
+        r"^Bon de Retour non émis depuis (\d+) j \(statut (.+)\)$",
+        r"وصل الإرجاع غير صادر منذ \1 يوم (الحالة: \2)",
+    ),
+    (
+        r"^BR émis mais matériel non réceptionné en usine \((\d+) j\)$",
+        r"وصل الإرجاع صادر لكن القطعة لم تُستلم بالمصنع بعد (\1 يوم)",
+    ),
+    (
+        r"^Date de retour prévisionnelle \((.+)\) dépassée de (\d+) j$",
+        r"تاريخ العودة المتوقع (\1) متأخر بـ \2 يوم",
+    ),
+    (
+        r"^En atelier depuis (\d+) j sans fin de réparation \(seuil (\d+) j\)$",
+        r"في الورشة منذ \1 يوم دون إتمام الإصلاح (الحد: \2 يوم)",
+    ),
+    (
+        r"^RDV livraison du (.+) dépassé de (\d+) j$",
+        r"موعد التسليم ليوم \1 متأخر بـ \2 يوم",
+    ),
+    (
+        r"^Réparé mais non livré — date prévisionnelle dépassée de (\d+) j$",
+        r"تم الإصلاح ولم يُسلّم — التاريخ المتوقع متأخر بـ \1 يوم",
+    ),
+    (
+        r"^Réparé depuis (\d+) j, en attente de livraison client$",
+        r"تم الإصلاح منذ \1 يوم، في انتظار التسليم للحريف",
+    ),
+    (
+        r"^En attente de restitution client depuis (\d+) j, en attente de livraison client$",
+        r"في انتظار الإرجاع للحريف منذ \1 يوم",
+    ),
+    (
+        r"^RDV visite à domicile du (.+) dépassé de (\d+) j$",
+        r"موعد الزيارة المنزلية ليوم \1 متأخر بـ \2 يوم",
+    ),
+    (
+        r"^Visite à domicile sans créneau planifié depuis (\d+) j$",
+        r"زيارة منزلية دون موعد مبرمج منذ \1 يوم",
+    ),
+    (
+        r"^Devis expiré depuis (\d+) j \(validité : (.+)\)$",
+        r"عرض السعر منتهي الصلاحية منذ \1 يوم (الصلاحية: \2)",
+    ),
+    (
+        r"^Devis sans réponse client depuis (\d+) j$",
+        r"عرض السعر دون رد من الحريف منذ \1 يوم",
+    ),
+    (
+        r"^En attente d'établissement / accord devis depuis (\d+) j$",
+        r"في انتظار إعداد / موافقة عرض السعر منذ \1 يوم",
+    ),
+    (
+        r"^(v[\w.\-]+)\s*·\s*Client Distant$",
+        r"\1 · عميل بعيد",
+    ),
+    (
+        r"^(v[\w.\-]+)\s*·\s*Serveur Local$",
+        r"\1 · خادم محلي",
+    ),
+    (
+        r"^(v[\w.\-]+)\s*·\s*Serveur Principal$",
+        r"\1 · خادم رئيسي",
+    ),
+    (
+        r"^Application à jour \((v[\w.\-]+)\)\.$",
+        r"التطبيق محدّث (\1).",
+    ),
+    (
+        r"^(⬆️\s*)?Mise à jour disponible : (v[\w.\-]+) → (v[\w.\-]+)\.$",
+        r"\1يتوفر تحديث جديد: \2 ← \3.",
+    ),
+    (
+        r"^Mode développement / non installé via Velopack \((v[\w.\-]+)\)\.$",
+        r"وضع التطوير / غير مثبت عبر Velopack (\1).",
+    ),
+    (
+        r"^✅ Serveur Mobile mis à jour et redémarré \((v[\w.\-]+)\)\.$",
+        r"✅ تم تحديث خادم الهاتف وإعادة تشغيله (\1).",
+    ),
+    (
+        r"^(.+) — Module SAV \((.+) · ADMIN\)$",
+        r"\1 — وحدة خدمة ما بعد البيع (\2 · مدير النظام)",
+    ),
+    (
+        r"^(.+) — Module SAV \((.+) · RESPONSABLE_SAV\)$",
+        r"\1 — وحدة خدمة ما بعد البيع (\2 · مسؤول الصيانة)",
+    ),
+    (
+        r"^(.+) — Module SAV \((.+) · ACCUEIL\)$",
+        r"\1 — وحدة خدمة ما بعد البيع (\2 · الاستقبال)",
+    ),
+    (
+        r"^(.+) — Module SAV \((.+) · TECHNICIEN\)$",
+        r"\1 — وحدة خدمة ما بعد البيع (\2 · فني)",
+    ),
+    (
+        r"^(.+) — Module SAV \((.+) · ATELIER\)$",
+        r"\1 — وحدة خدمة ما بعد البيع (\2 · الورشة)",
+    ),
+    (
+        r"^(.+) — Module SAV \((.+) · CAISSE\)$",
+        r"\1 — وحدة خدمة ما بعد البيع (\2 · الصندوق)",
+    ),
+    (
+        r"^(.+) — Module SAV \((.+)\)$",
+        r"\1 — وحدة خدمة ما بعد البيع (\2)",
+    ),
+    (
+        r"^(📅\s*)?(\d+) RDV — Charge : (.+?) \| Camions : (.+)$",
+        r"\1\2 موعد — التوزيع : \3 | الشاحنات : \4",
+    ),
+    (
+        r"^(📅\s*)?(\d+) RDV — Charge : (.+)$",
+        r"\1\2 موعد — التوزيع : \3",
+    ),
+    (
+        r"^(📅\s*)?(\d+) RDV$",
+        r"\1\2 موعد",
+    ),
+    (
+        r"^Première connexion du compte <b>(.+)</b>\.<br>Veuillez définir un mot de passe personnel \(minimum 8 caractères, différent du mot de passe initial\)\.$",
+        r"أول تسجيل دخول للحساب <b>\1</b>.<br>يرجى تعيين كلمة مرور شخصية (8 أحرف على الأقل، ومختلفة عن كلمة المرور الأولية).",
+    ),
+    (
+        r"^Export enregistré avec succès :\n(.+)$",
+        r"تم حفظ التصدير بنجاح:\n\1",
+    ),
+    (
+        r"^📋 Copier N° (.+)$",
+        r"📋 نسخ رقم \1",
+    ),
+    (
+        r"^📞 Copier Tél \((.+)\)$",
+        r"📞 نسخ الهاتف (\1)",
+    ),
+    (
+        r"^⚠ Serveur SAV distant temporairement injoignable — reconnexion automatique\.\.\. \((.+)\)$",
+        r"⚠ خادم الصيانة البعيد غير متاح مؤقتاً — جارٍ إعادة الاتصال التلقائي... (\1)",
+    ),
+    (
+        r"^Impossible de joindre la base SAV configurée :\n(.+)\n\nVérifiez que Tailscale est connecté et que le service SAV_Serveur_Mobile_MCE tourne sur le PC Serveur, puis relancez l'application\.$",
+        r"تعذر الاتصال بقاعدة بيانات الصيانة:\n\1\n\nتأكد من اتصال الشبكة (Tailscale أو LAN) وتشغيل خدمة SAV_Serveur_Mobile_MCE على حاسوب الخادم، ثم أعد تشغيل التطبيق.",
+    ),
+    (
+        r"^Le dossier (.+) est prêt pour l'établissement du devis \(accès réservé aux profils Caisse / Responsable SAV\)\.$",
+        r"الملف \1 جاهز لإعداد عرض السعر (الصلاحية محصورة في الصندوق / مسؤول الصيانة).",
+    ),
+    (
+        r"^Polysoft non configuré ou indisponible \((.+)\) — mode autonome\.$",
+        r"نظام Polysoft غير مهيأ أو غير متاح (\1) — وضع مستقل.",
+    ),
+    (
+        r"^Rechargement Polysoft après restauration échoué : (.+)$",
+        r"فشلت إعادة تحميل Polysoft بعد الاستعادة: \1",
+    ),
+    (
+        r"^Nouveau mot de passe pour '(.+)' :$",
+        r"كلمة المرور الجديدة لـ '\1' :",
+    ),
+    (
+        r"^Mot de passe modifié pour '(.+)'\.$",
+        r"تم تغيير كلمة المرور لـ '\1'.",
+    ),
+    (
+        r"^Compte '(.+)' mis à jour\.$",
+        r"تم تحديث الحساب '\1'.",
+    ),
+    (
+        r"^Compte '(.+)' \((.+)\) prêt\.$",
+        r"الحساب '\1' (\2) جاهز.",
+    ),
+    (
+        r"^(.+) \(mises à jour auto Velopack\)$",
+        r"\1 (تحديثات تلقائية Velopack)",
+    ),
+    (
+        r"^✅ Configuration enregistrée dans (.+?)\. (.*) Redémarrez l'application pour appliquer le changement de base\.$",
+        r"✅ تم حفظ الإعدادات في \1. \2 أعد تشغيل التطبيق لتطبيق تغيير قاعدة البيانات.",
+    ),
+    (
+        r"^(.+)\n\nTélécharger et installer cette mise à jour maintenant \(l'application va redémarrer\) \?$",
+        r"\1\n\nهل تريد تنزيل وتثبيت هذا التحديث الآن (سيتم إعادة تشغيل التطبيق)؟",
+    ),
+    (
+        r"^Le client Desktop est en v(.+), mais le Serveur Mobile local est en v(.+)\.\n\nTélécharger et mettre à jour le Serveur Mobile \(service SAV_Serveur_Mobile_MCE\) en v(.+) maintenant \?$",
+        r"تطبيق المكتب في الإصدار v\1، لكن خادم الهاتف المحلي في الإصدار v\2.\n\nهل تريد تنزيل وتحديث خادم الهاتف (خدمة SAV_Serveur_Mobile_MCE) إلى v\3 الآن؟",
+    ),
+    (
+        r"^⚠️ Archive Serveur Mobile v(.+) non disponible sur la source de mise à jour\.$",
+        r"⚠️ أرشيف خادم الهاتف v\1 غير متوفر في مصدر التحديثات.",
+    ),
+    (
+        r"^Migrer toutes les tables de (.+) vers :\n(.+)\n\nLes données existantes sur la cible Turso seront remplacées par celles de cette base locale\. Continuer \?$",
+        r"ترحيل جميع الجداول من \1 إلى:\n\2\n\nسيتم استبدال البيانات الموجودة في الوجهة بالبيانات المحلية الحالية. هل تريد المتابعة؟",
+    ),
+    (
+        r"^✅ Migration vers Turso réussie \((\d+) lignes transférées\)\.$",
+        r"✅ تم الترحيل إلى Turso بنجاح (تم نقل \1 سطر).",
+    ),
+    (
+        r"^(\d+) ligne\(s\) transférées avec succès vers (.+)\.\nVous pouvez maintenant sélectionner « Turso Cloud » et enregistrer\.$",
+        r"تم نقل \1 سطر بنجاح إلى \2.\nيمكنك الآن اختيار «Turso Cloud» والحفظ.",
+    ),
+    (
+        r"^❌ Erreur migration : (.+)$",
+        r"❌ خطأ في الترحيل: \1",
+    ),
+    (
+        r"^Nouveau statut règlement : (.+)$",
+        r"حالة الدفع الجديدة: \1",
+    ),
+    (
+        r"^Durée de garantie par défaut mise à jour : (\d+) mois\.$",
+        r"تم تحديث مدة الضمان الافتراضية: \1 شهراً.",
+    ),
+    (
+        r"^Historique Client \((\d+) dossier\(s\)\)$",
+        r"سجل الحريف (\1 ملفات)",
+    ),
+    (
+        r"^Historique BC (.+) \((\d+) dossier\(s\)\)$",
+        r"سجل الطلبية \1 (\2 ملفات)",
+    ),
+    (
+        r"^Document envoyé à l'imprimante : (.+)\.$",
+        r"تم إرسال الوثيقة إلى الطابعة: \1.",
+    ),
+    (
+        r"^⚠ Fichier image introuvable sur disque :\n(.+)\n\nVérifiez que le serveur mobile et le poste desktop pointent vers le même dossier « media »\.$",
+        r"⚠ ملف الصورة غير موجود على القرص:\n\1\n\nتأكد من أن خادم الهاتف وحاسوب المكتب يستعملان نفس مجلد «media».",
+    ),
+    (
+        r"^Type : (.+) \| Ajouté par : (.+)$",
+        r"النوع: \1 | أضيف بواسطة: \2",
+    ),
+    (
+        r"^Impossible de décoder l'image :\n(.+)$",
+        r"تعذر قراءة الصورة:\n\1",
+    ),
+    (
+        r"^Impossible d'importer (.+) : (.+)$",
+        r"تعذر استيراد \1: \2",
+    ),
+    (
+        r"^(\d+) constat\(s\) rapide\(s\) enregistré\(s\)\.\n(.*)$",
+        r"تم تسجيل \1 معاينة(ات) سريعة.\n\2",
+    ),
+    (
+        r"^Rendez-vous enregistré : (.+)$",
+        r"تم تسجيل الموعد: \1",
+    ),
+    (
+        r"^(\d+) client\(s\) et (\d+) BC trouvé\(s\) — cliquez sur l'élément à sélectionner :$",
+        r"تم العثور على \1 حريف و\2 طلبية — انقر للاختيار:",
+    ),
+    (
+        r"^✓ BC (.+) — Article : (.+) \((.+)\)$",
+        r"✓ طلبية \1 — المادة: \2 (\3)",
+    ),
+    (
+        r"^(\d+) articles sur ce BC — cliquez sur l'article concerné :$",
+        r"\1 مواد في هذه الطلبية — انقر على المادة المعنية:",
+    ),
+    (
+        r"^(\d+) Bons de Commande trouvés — cliquez sur celui à charger :$",
+        r"تم العثور على \1 طلبيات — انقر على المطلوب تحميلها:",
+    ),
+    (
+        r"^(\d+) clients trouvés — cliquez sur celui à sélectionner :$",
+        r"تم العثور على \1 حرفاء — انقر على الحريف للاختيار:",
+    ),
+    (
+        r"^Fichier généré : (.+)$",
+        r"تم إنشاء الملف: \1",
+    ),
+    (
+        r"^Rapport CSV enregistré :\n(.+)$",
+        r"تم حفظ تقرير CSV:\n\1",
+    ),
+    (
+        r"^Rapport Excel enregistré :\n(.+)$",
+        r"تم حفظ تقرير Excel:\n\1",
+    ),
+    (
+        r"^<b>(.+?)</b> — (.+?)<br>Type : <b>(.+?)</b> · Adresse : (.*)$",
+        r"<b>\1</b> — \2<br>النوع: <b>\3</b> · العنوان: \4",
+    ),
+    (
+        r"^(📅\s*)?(\d+) RDV\s+—\s+Charge : (.+?)\s+\|\s+Camions : (.+)$",
+        r"\1\2 موعد — التوزيع: \3 | الشاحنات: \4",
+    ),
+    (
+        r"^(📅\s*)?(\d+) RDV\s+—\s+Charge : (.+)$",
+        r"\1\2 موعد — التوزيع: \3",
+    ),
+    (
+        r"^Feuille de route enregistrée :\n(.+)$",
+        r"تم حفظ ورقة الطريق:\n\1",
+    ),
+    (
+        r"^Erreur connexion base : (.+)$",
+        r"خطأ في الاتصال بقاعدة البيانات: \1",
+    ),
+    (
+        r"^Base SAV inaccessible : (.+)$",
+        r"قاعدة بيانات الصيانة غير متاحة: \1",
+    ),
+    (
+        r"^❌ Impossible d'actualiser les alertes : (.+)$",
+        r"❌ تعذر تحديث التنبيهات: \1",
+    ),
+    (
+        r"^Dossier #(.+) introuvable\.$",
+        r"الملف #\1 غير موجود.",
+    ),
+    (
+        r"^La création du dossier SAV a échoué et a été entièrement annulée :\n(.+)$",
+        r"فشل إنشاء ملف الصيانة وتم إلغاؤه بالكامل:\n\1",
+    ),
+    (
+        r"^(\d+) BC et (\d+) client\(s\) trouvé\(s\)\.$",
+        r"تم العثور على \1 طلبية و\2 حريف.",
+    ),
+    (
+        r"^(\d+) client\(s\) trouvé\(s\)\. Cliquez pour sélectionner ou double-cliquez pour voir les BC\.$",
+        r"تم العثور على \1 حريف. انقر للاختيار أو انقر مرتين لعرض الطلبيات.",
+    ),
+    (
+        r"^1 BC trouvé \((.+)\) — chargement automatique du client et des articles\.\.\.$",
+        r"تم العثور على طلبية واحدة (\1) — جارٍ تحميل الحريف والمواد تلقائياً...",
+    ),
+    (
+        r"^(\d+) BC trouvé\(s\)\. Cliquez ou double-cliquez pour charger les articles\.$",
+        r"تم العثور على \1 طلبية. انقر أو انقر مرتين لتحميل المواد.",
+    ),
+    (
+        r"^\[EXTERNE\] (.+) x([^(]+) \((.+)\)$",
+        r"[خارجي] \1 ×\2 (\3)",
+    ),
+    (
+        r"^Visite domicile \((.+)\) :$",
+        r"زيارة منزلية (\1) :",
+    ),
+    (
+        r"^Usine / atelier \((.+)\) :$",
+        r"المصنع / الورشة (\1) :",
+    ),
+    (
+        r"^2\. Transport sur document actif \((.+)\)$",
+        r"2. النقل على الوثيقة النشطة (\1)",
+    ),
+    (
+        r"^Le devis (.+) a été marqué (.+)\. Cliquez sur « Suivant → » puis « Appliquer la transition » pour faire avancer le dossier\.$",
+        r"تم تحديد عرض السعر \1 كـ \2. انقر على «التالي ←» ثم «تطبيق الانتقال» لمواصلة معالجة الملف.",
+    ),
+    (
+        r"^Motif du refus du devis (.+) \(optionnel\) :$",
+        r"سبب رفض عرض السعر \1 (اختياري) :",
+    ),
+    (
+        r"^(.+)\n\nSaisissez un motif écrit pour forcer la clôture rapide :$",
+        r"\1\n\nأدخل سبباً مكتوباً لفرض الإغلاق السريع:",
+    ),
+    (
+        r"^Clôturer immédiatement le dossier (.+) \(statut actuel : (.+)\) et générer le Bon de Livraison BL-SAV- \?$",
+        r"إغلاق الملف \1 فوراً (الحالة الحالية: \2) وإصدار وصل التسليم BL-SAV-؟",
+    ),
+    (
+        r"^(.+) Devis actif : <b>(.+)</b> \((.+)\) — <b>(.+)</b> — Statut devis : <b>(.+)</b> \| Règlement : <b>(.+)</b>$",
+        r"\1 عرض السعر النشط: <b>\2</b> (\3) — <b>\4</b> — حالة العرض: <b>\5</b> | الدفع: <b>\6</b>",
+    ),
+    (
+        r"^Impossible d'ouvrir le PDF du devis : (.+)$",
+        r"تعذر فتح ملف PDF لعرض السعر: \1",
+    ),
+    (
+        r"^Impossible d'ouvrir le PDF : (.+)$",
+        r"تعذر فتح ملف PDF: \1",
+    ),
+    (
+        r"^Réimprimer le document existant (.+) \(sans créer de doublon\)\.$",
+        r"إعادة طباعة الوثيقة الموجودة \1 (دون إنشاء نسخة مكررة).",
+    ),
+    (
+        r"^Échec de génération du document : (.+)$",
+        r"فشل إنشاء الوثيقة: \1",
+    ),
+    (
+        r"^(.+) \(archivé\)$",
+        r"\1 (مؤرشف)",
+    ),
+    (
+        r"^Ouvrir le devis (.+) \((.+) · (.+)\) et ses règlements\.$",
+        r"فتح عرض السعر \1 (\2 · \3) والدفعات الخاصة به.",
+    ),
+    (
+        r"^Affectez un technicien visite à domicile avant de valider le passage en (.+)\.$",
+        r"يرجى تعيين فني زيارة منزلية قبل تأكيد الانتقال إلى \1.",
+    ),
 ]
+
+STATUTS_CODE_TO_AR: Dict[str, str] = {
+    "OUVERT": "مفتوح",
+    "PRISE_EN_CHARGE": "التكفل الأولي",
+    "RDV_VISITE_PLANIFIE": "زيارة منزلية مبرمجة",
+    "VISITE_EFFECTUEE": "تمت الزيارة",
+    "ENLEVEMENT_PLANIFIE": "رفع مبرمج",
+    "BON_RETOUR_EMIS": "وصل إرجاع صادر",
+    "RECU_USINE": "مستلم بالمصنع",
+    "EN_DIAGNOSTIC": "قيد التشخيص",
+    "ATTENTE_ACCORD_DEVIS": "في انتظار موافقة العرض",
+    "DEVIS_ACCEPTE": "العرض مقبول",
+    "DEVIS_REFUSE": "العرض مرفوض",
+    "ATTENTE_PIECES": "في انتظار قطع الغيار",
+    "EN_REPARATION": "قيد الإصلاح",
+    "REPARE": "تم الإصلاح",
+    "IRREPARABLE": "غير قابل للإصلاح",
+    "RDV_LIVRAISON_PLANIFIE": "تسليم مبرمج",
+    "RESTITUTION_SANS_REPARATION": "إرجاع دون إصلاح",
+    "CLOTURE_LIVRE": "مغلق / مسلّم",
+    "ANNULE": "ملغى",
+}
 
 SUFFIX_FR_TO_AR: Dict[str, str] = {
     " jour(s)": " يوم",
@@ -828,6 +1457,11 @@ def translate_ui_text_ar(text: str) -> str:
     has_double_amp = "&&" in text
     norm = _normalize_ampersands(text).strip()
 
+    # 0. Récapitulatif multi-lignes (Étape 4/4 ou Étape 2/2)
+    if "\n" in norm and (norm.startswith("Client : ") or norm.startswith("Dossier : ")):
+        out = translate_summary_ar(norm)
+        return out.replace("&", "&&") if has_double_amp else out
+
     # 1. Correspondance exacte
     hit = UI_FR_TO_AR.get(norm)
     if hit is not None:
@@ -840,6 +1474,15 @@ def translate_ui_text_ar(text: str) -> str:
         if inner is not None:
             out = f"<b>{inner}</b>"
             return out.replace("&", "&&") if has_double_amp else out
+
+    # 2a. Ligne "Client : ... | Statut actuel : CODE_STATUT"
+    m_cli_st = re.fullmatch(r"Client : (.+?)\s*\|\s*Statut actuel : (.+)", norm)
+    if m_cli_st:
+        cli_nom = m_cli_st.group(1).strip()
+        st_raw = m_cli_st.group(2).strip()
+        st_ar = STATUTS_CODE_TO_AR.get(st_raw.upper(), st_raw)
+        out = f"الحريف : {cli_nom}  |  الحالة الحالية : {st_ar}"
+        return out.replace("&", "&&") if has_double_amp else out
 
     # 2b. Règles regex (f-strings avec nombres/variables intégrées)
     for pattern, repl in DYNAMIC_REGEX_AR:
@@ -855,3 +1498,76 @@ def translate_ui_text_ar(text: str) -> str:
             return out.replace("&", "&&") if has_double_amp else out
 
     return text
+
+
+SUMMARY_CODES_AR: Dict[str, str] = {
+    "RETOUR_USINE": "إرجاع للمصنع",
+    "VISITE_DOMICILE": "زيارة منزلية",
+    "MAGASIN": "المحل",
+    "TELEPHONE": "الهاتف",
+    "WHATSAPP": "واتساب",
+    "SOUS_GARANTIE": "تحت الضمان",
+    "HORS_GARANTIE": "خارج الضمان",
+    "EXTERNE_PAYANT": "خارجي بمقابل",
+    "ADMIN": "مدير النظام",
+    "RESPONSABLE_SAV": "مسؤول الصيانة",
+    "ACCUEIL": "الاستقبال",
+    "TECHNICIEN": "فني",
+    "ATELIER": "الورشة",
+    "CAISSE": "الصندوق",
+    "NORMALE": "عادية",
+    "HAUTE": "عالية",
+    "URGENTE": "عاجلة",
+    **STATUTS_CODE_TO_AR,
+}
+
+SUMMARY_REPLACEMENTS_AR: List[Tuple[str, str]] = [
+    ("Dossier : ", "الملف : "),
+    ("(N° BC : ", "(رقم الطلبية : "),
+    ("N° BC Polysoft : ", "رقم طلبية Polysoft : "),
+    ("Client : ", "الحريف : "),
+    ("(Tél : ", "(الهاتف : "),
+    ("Adresse : ", "العنوان : "),
+    ("Transition : ", "الانتقال : "),
+    ("Utilisateur : ", "المستخدم : "),
+    ("Document : ", "الوثيقة : "),
+    ("Circuit : ", "المسار : "),
+    ("Canal : ", "القناة : "),
+    ("Priorité : ", "الأولوية : "),
+    ("Technicien domicile : ", "فني الزيارة المنزلية : "),
+    ("Technicien usine : ", "فني المصنع : "),
+    ("Chauffeur : ", "السائق : "),
+    ("Camion : ", "الشاحنة : "),
+    ("Photos jointes : ", "الصور المرفقة : "),
+    ("Suite automatique : ", "المتابعة التلقائية : "),
+    ("Émission PDF Bon de Livraison de Réparation (BL-SAV-)", "إصدار PDF وصل التسليم بعد الإصلاح (BL-SAV-)"),
+    ("Émission PDF Bon de Retour pour Réparation (BR-)", "إصدار PDF وصل الإرجاع للإصلاح (BR-)"),
+    ("Émission PDF Bon d'Enlèvement SAV (BE-)", "إصدار PDF وصل الرفع (BE-)"),
+    ("Émission PDF Accusé de Prise en Charge (PC-SAV-)", "إصدار PDF وصل الاستلام (PC-SAV-)"),
+    ("Émission PDF Fiche de Visite", "إصدار PDF بطاقة الزيارة"),
+    ("Émission PDF ", "إصدار PDF "),
+    ("Bon de Livraison de Réparation (BL-SAV-)", "وصل التسليم بعد الإصلاح (BL-SAV-)"),
+    ("Bon de Retour pour Réparation (BR-)", "وصل الإرجاع للإصلاح (BR-)"),
+    ("Bon d'Enlèvement SAV (BE-)", "وصل الرفع (BE-)"),
+    ("Retour atelier", "إرجاع للورشة"),
+    ("Bon de Retour (BR-)", "وصل إرجاع (BR-)"),
+    ("Bon d'Enlèvement (BE-)", "وصل رفع (BE-)"),
+    ("Bon de Livraison (BL-SAV-)", "وصل تسليم (BL-SAV-)"),
+    ("Accusé de Prise en Charge (PC-SAV-)", "وصل استلام (PC-SAV-)"),
+    ("Fiche de Visite", "بطاقة الزيارة"),
+    ("Motif : ", "السبب : "),
+    ("Commentaire : ", "تعليق : "),
+]
+
+
+def translate_summary_ar(text: str) -> str:
+    """Traduit en arabe un texte récapitulatif multi-lignes (étape 4/4)."""
+    if not text:
+        return text
+    out = text
+    out = re.sub(r"--- Articles \((\d+)\) ---", r"--- المواد (\1) ---", out)
+    for fr_txt, ar_txt in SUMMARY_REPLACEMENTS_AR:
+        out = out.replace(fr_txt, ar_txt)
+    for code, ar_code in SUMMARY_CODES_AR.items():
+        out = re.sub(rf"\b{re.escape(code)}\b", ar_code, out)
+    return out

@@ -1,4 +1,4 @@
-const CACHE_NAME = "sav-pwa-v15";
+const CACHE_NAME = "sav-pwa-v16";
 const SHELL_ASSETS = ["/", "/index.html", "/i18n.js", "/app.js", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {

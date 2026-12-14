@@ -200,6 +200,11 @@ class SAVMainWindow(QMainWindow):
         self.setWindowTitle(f"Module SAV — {user.nom_complet} ({user.role.value})")
         self.resize(1180, 720)
         self._pending_update: Optional[Dict[str, Any]] = None
+        self._desktop_toast: Any = None
+        self._desktop_notifier: Any = None
+        from windows_notifications import write_active_desktop_session
+
+        write_active_desktop_session(user.login)
         self._build_ui()
         self._restore_window_prefs()
         self._apply_theme(dark_mode)
@@ -490,10 +495,10 @@ class SAVMainWindow(QMainWindow):
         self.btn_copy_mobile_url.setProperty("secondary", True)
         self.btn_copy_mobile_url.setStyleSheet("padding: 2px 10px;")
         self.btn_copy_mobile_url.clicked.connect(self._copy_mobile_url)
-        from app_updater import APP_VERSION
+        from app_updater import get_current_app_version
 
         mode_lbl = "Client Distant" if self.db.is_turso else "Serveur Local"
-        self.lbl_app_version = QLabel(f"v{APP_VERSION} · {mode_lbl}")
+        self.lbl_app_version = QLabel(f"v{get_current_app_version()} · {mode_lbl}")
         self.lbl_app_version.setStyleSheet("padding: 2px 8px; color: #64748B; font-size: 8.5pt;")
         sb = self.statusBar()
         if sb is not None:
@@ -519,6 +524,7 @@ class SAVMainWindow(QMainWindow):
         set_langue(nouvelle)
         self.db.set_langue_interface(nouvelle)
         self._apply_language()
+        self._on_alertes_loaded(self._alertes_cache, notify_screen=False)
 
     def _apply_language(self) -> None:
         lang = get_langue()
@@ -666,6 +672,8 @@ class SAVMainWindow(QMainWindow):
             candidates = [
                 (exe_dir / "SAV_Serveur_Mobile.exe", exe_dir),
                 (exe_dir / "SAV_Serveur.exe", exe_dir),
+                # Velopack (%LOCALAPPDATA%\...) -> workdir (C:\Program Files\MeublesCinqEtoiles\SAV)
+                (Path.cwd() / "mobile" / "mobile_api.dist" / "SAV_Serveur_Mobile.exe", Path.cwd()),
                 # Nuitka standalone : <app>\desktop\sav_main.dist\SAV_Desktop.exe -> <app>\mobile\mobile_api.dist\
                 (exe_dir.parent.parent / "mobile" / "mobile_api.dist" / "SAV_Serveur_Mobile.exe", exe_dir.parent.parent),
                 # Nuitka onefile : <app>\desktop\SAV_Desktop.exe -> <app>\mobile\
@@ -742,22 +750,35 @@ class SAVMainWindow(QMainWindow):
             )
             if is_remote_client:
                 online = False
+                srv_ver = ""
                 try:
+                    import json
+
                     with urllib.request.urlopen(f"{remote_url}/api/health", timeout=3.0) as resp:
                         online = resp.status == 200
+                        if online:
+                            payload_h = json.loads(resp.read().decode("utf-8"))
+                            srv_ver = str(payload_h.get("version") or "").strip().lstrip("v")
                 except Exception:
                     online = False
                 return {
                     "online": online,
+                    "server_version": srv_ver,
                     "tailscale_url": remote_url,
                     "auto_start": False,
                     "is_remote_client": True,
                 }
 
             online = False
+            srv_ver = ""
             try:
+                import json
+
                 with urllib.request.urlopen("http://127.0.0.1:8000/api/health", timeout=1.5) as resp:
                     online = resp.status == 200
+                    if online:
+                        payload_h = json.loads(resp.read().decode("utf-8"))
+                        srv_ver = str(payload_h.get("version") or "").strip().lstrip("v")
             except Exception:
                 online = False
 
@@ -777,6 +798,7 @@ class SAVMainWindow(QMainWindow):
                 pass
             return {
                 "online": online,
+                "server_version": srv_ver,
                 "tailscale_url": ts_url,
                 "auto_start": auto_start,
                 "is_remote_client": False,
@@ -804,12 +826,23 @@ class SAVMainWindow(QMainWindow):
 
         self.btn_start_mobile_server.setVisible((not online) and (not is_remote_client))
         self.btn_start_mobile_server.setEnabled(True)
+        srv_ver = str(res.get("server_version") or "").strip().lstrip("v")
+        from app_updater import get_current_app_version
+
+        desk_ver = get_current_app_version()
+        ver_mismatch = bool(online and srv_ver and srv_ver != desk_ver)
         if online and ts_url:
-            self.lbl_mobile_status.setText(tr("mobile.ok_ts", lang, url=ts_url))
-            self.lbl_mobile_status.setStyleSheet("padding: 2px 8px; font-weight: 600; color: #15803D;")
+            base_txt = tr("mobile.ok_ts", lang, url=ts_url)
+            self.lbl_mobile_status.setText(f"{base_txt} (v{srv_ver} ≠ v{desk_ver})" if ver_mismatch else base_txt)
+            self.lbl_mobile_status.setStyleSheet(
+                f"padding: 2px 8px; font-weight: 600; color: {'#B45309' if ver_mismatch else '#15803D'};"
+            )
         elif online:
-            self.lbl_mobile_status.setText(tr("mobile.ok_local", lang))
-            self.lbl_mobile_status.setStyleSheet("padding: 2px 8px; font-weight: 600; color: #15803D;")
+            base_txt = tr("mobile.ok_local", lang)
+            self.lbl_mobile_status.setText(f"{base_txt} (v{srv_ver} ≠ v{desk_ver})" if ver_mismatch else base_txt)
+            self.lbl_mobile_status.setStyleSheet(
+                f"padding: 2px 8px; font-weight: 600; color: {'#B45309' if ver_mismatch else '#15803D'};"
+            )
         else:
             self.lbl_mobile_status.setText(tr("mobile.stopped", lang))
             self.lbl_mobile_status.setStyleSheet("padding: 2px 8px; font-weight: 600; color: #DC2626;")
@@ -1069,11 +1102,22 @@ class SAVMainWindow(QMainWindow):
         worker.signals.finished.connect(self._on_alertes_loaded)
         self.pool.start(worker)
 
-    def _on_alertes_loaded(self, alertes: List[Dict[str, Any]]) -> None:
+    def _notify_screen_alert(self, title: str, message: str, *, is_critical: bool = False, timeout_ms: int = 8000) -> bool:
+        from ui.tray_alert_agent import AlertToastBanner
+        from windows_notifications import send_windows_notification
+
+        send_windows_notification(title, message, is_critical=is_critical, timeout_ms=timeout_ms)
+        if self._desktop_toast is None:
+            self._desktop_toast = AlertToastBanner(on_click=self._open_alertes_dialog)
+        self._desktop_toast.show_alert(title, message, is_critical=is_critical, timeout_ms=max(10000, timeout_ms))
+        return True
+
+    def _on_alertes_loaded(self, alertes: List[Dict[str, Any]], *, notify_screen: bool = True) -> None:
         self._alertes_cache = alertes
         self._alertes_by_id = {int(a["id_reclamation"]): a for a in alertes}
+        lang = get_langue()
         n_al = len(alertes)
-        self.btn_alertes_badge.setText(f"🔔 Alertes ({n_al})")
+        self.btn_alertes_badge.setText(f"🔔 التنبيهات ({n_al})" if lang == "ar" else f"🔔 Alertes ({n_al})")
         if n_al > 0:
             self.btn_alertes_badge.setStyleSheet(
                 "background-color: #FEE2E2; color: #991B1B; border: 1px solid #EF4444; font-weight: 700;"
@@ -1089,26 +1133,60 @@ class SAVMainWindow(QMainWindow):
             n_vis = sum(1 for a in alertes if a["type_alerte"] == "VISITE_DEPASSEE")
             n_dev = sum(1 for a in alertes if a["type_alerte"] == "DEVIS_EN_ATTENTE")
             parts = []
-            if n_br:
-                parts.append(f"{n_br} enlèvement/BR en retard")
-            if n_vis:
-                parts.append(f"{n_vis} visite(s) dépassée(s)")
-            if n_dev:
-                parts.append(f"{n_dev} devis en attente")
-            if n_rep:
-                parts.append(f"{n_rep} retard(s) réparation")
-            if n_liv:
-                parts.append(f"{n_liv} retard(s) livraison")
-            self.lbl_alertes.setText(f"🚨 {len(alertes)} alerte(s) SAV : " + "  ·  ".join(parts))
+            if lang == "ar":
+                if n_br:
+                    parts.append(f"{n_br} رفع/إرجاع متأخر")
+                if n_vis:
+                    parts.append(f"{n_vis} زيارة متجاوزة")
+                if n_dev:
+                    parts.append(f"{n_dev} عرض بانتظار الموافقة")
+                if n_rep:
+                    parts.append(f"{n_rep} تأخر إصلاح")
+                if n_liv:
+                    parts.append(f"{n_liv} تأخر تسليم")
+                self.lbl_alertes.setText(f"🚨 {len(alertes)} تنبيه(ات) صيانة : " + "  ·  ".join(parts))
+            else:
+                if n_br:
+                    parts.append(f"{n_br} enlèvement/BR en retard")
+                if n_vis:
+                    parts.append(f"{n_vis} visite(s) dépassée(s)")
+                if n_dev:
+                    parts.append(f"{n_dev} devis en attente")
+                if n_rep:
+                    parts.append(f"{n_rep} retard(s) réparation")
+                if n_liv:
+                    parts.append(f"{n_liv} retard(s) livraison")
+                self.lbl_alertes.setText(f"🚨 {len(alertes)} alerte(s) SAV : " + "  ·  ".join(parts))
             self.alert_bar_widget.setVisible(True)
+            if notify_screen:
+                from windows_notifications import ServerAlertNotifier, is_alert_agent_running
+
+                if not is_alert_agent_running():
+                    if self._desktop_notifier is None:
+                        self._desktop_notifier = ServerAlertNotifier(
+                            self.db,
+                            notify_fn=self._notify_screen_alert,
+                            cooldown_minutes=60,
+                        )
+                    self._desktop_notifier.check_once()
         if self._rows_cache:
             self._populate_table(self._rows_cache)
 
     def _open_alertes_dialog(self) -> None:
-        dlg = DialogAlertesSAV(self._alertes_cache, parent=self)
-        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.selected_numero_dossier:
-            self.txt_search.setText(dlg.selected_numero_dossier)
-            self._on_filters_changed()
+        from ui.tray_alert_agent import TrayAlertPopupDialog
+
+        dlg = TrayAlertPopupDialog(
+            lambda: self.db,
+            on_open_main_app=self.activateWindow,
+            parent=self,
+            initial_user=self.user,
+            on_changed=lambda: (self._refresh_dossiers_async(), self._refresh_alertes_async()),
+            embedded_in_desktop=True,
+        )
+        dlg.set_alertes(self._alertes_cache)
+        dlg.exec()
+        self._refresh_dossiers_async()
+        self._refresh_alertes_async()
 
     _STATUT_ROW_COLORS_LIGHT: Dict[str, Tuple[str, str]] = {
         StatutDossier.OUVERT.value: ("#F0F9FF", "#0C4A6E"),
@@ -1371,6 +1449,12 @@ class SAVMainWindow(QMainWindow):
             st.setValue("main_window/geometry", self.saveGeometry())
         except Exception:
             pass
+        try:
+            from windows_notifications import clear_active_desktop_session
+
+            clear_active_desktop_session()
+        except Exception:
+            pass
         super().closeEvent(event)
 
     def _focus_search(self) -> None:
@@ -1412,12 +1496,16 @@ class SAVMainWindow(QMainWindow):
     def _install_pending_update(self) -> None:
         if not self._pending_update:
             return
-        from app_updater import download_and_apply_update
+        from app_updater import download_and_apply_update, get_update_source_url
 
         self.btn_install_update.setEnabled(False)
         self.btn_install_update.setText("Téléchargement...")
         try:
-            download_and_apply_update(self._pending_update["manager"], self._pending_update["update_info"])
+            download_and_apply_update(
+                self._pending_update["manager"],
+                self._pending_update["update_info"],
+                source_url=get_update_source_url(),
+            )
         except Exception as exc:
             self.btn_install_update.setEnabled(True)
             self.btn_install_update.setText("⬆ Installer & redémarrer")

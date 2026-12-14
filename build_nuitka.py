@@ -317,6 +317,9 @@ def _prepare_dist_helpers(mode: str, target: str) -> None:
     for sub in ("pdfs", "photos", "signatures", "audio"):
         (DIST_DIR / "media" / sub).mkdir(parents=True, exist_ok=True)
     (DIST_DIR / "exports").mkdir(parents=True, exist_ok=True)
+    mobile_dist = DIST_DIR / "mobile" / "mobile_api.dist"
+    if mobile_dist.is_dir():
+        (mobile_dist / "sav_mobile_version.txt").write_text(INSTALLER_VERSION, encoding="utf-8")
 
     for cfg_name in ("erp_config.example.json", "erp_config.json", "db_config.json"):
         src = ROOT_DIR / cfg_name
@@ -469,6 +472,8 @@ def _build_velopack_release(icon: Optional[Path], dry_run: bool) -> None:
     pack_dir = DIST_DIR / "desktop" / "sav_main.dist"
     if not dry_run and not pack_dir.is_dir():
         raise SystemExit(f"[ERREUR] Dossier Desktop compilé introuvable : {pack_dir}")
+    if not dry_run:
+        (pack_dir / "sav_version.txt").write_text(INSTALLER_VERSION, encoding="utf-8")
     RELEASES_DIR.mkdir(parents=True, exist_ok=True)
     cmd = [
         str(vpk),
@@ -495,12 +500,42 @@ def _build_velopack_release(icon: Optional[Path], dry_run: bool) -> None:
         label=f"Packaging Velopack v{INSTALLER_VERSION} (Releases/)",
         dry_run=dry_run,
     )
+    _build_mobile_archive(dry_run=dry_run)
     if not dry_run:
         print(f"\n[OK] Paquets Velopack prêts dans : {RELEASES_DIR}")
         print(
             "Pour publier sur GitHub Releases :\n"
             f'  vpk upload github --repoUrl "https://github.com/<user>/<repo>" --token <GITHUB_PAT> --outputDir "{RELEASES_DIR}"'
         )
+
+
+def _build_mobile_archive(dry_run: bool) -> Optional[Path]:
+    """Empaquette `dist/mobile/mobile_api.dist` + `mobile_web` en `Releases/SAV_Serveur_Mobile-win.zip`."""
+    import zipfile
+
+    mobile_dist = DIST_DIR / "mobile" / "mobile_api.dist"
+    out_zip = RELEASES_DIR / "SAV_Serveur_Mobile-win.zip"
+    if not mobile_dist.is_dir():
+        print(f"[INFO] Dossier mobile absent ({mobile_dist}) : archive serveur mobile ignorée.")
+        return None
+    print(f"\n[MOBILE] Packaging archive serveur mobile v{INSTALLER_VERSION} -> {out_zip}")
+    if dry_run:
+        return out_zip
+    RELEASES_DIR.mkdir(parents=True, exist_ok=True)
+    (mobile_dist / "sav_mobile_version.txt").write_text(INSTALLER_VERSION, encoding="utf-8")
+    src_web = ROOT_DIR / "mobile_web"
+    with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for fp in sorted(mobile_dist.rglob("*")):
+            if fp.is_file():
+                rel = Path("mobile") / "mobile_api.dist" / fp.relative_to(mobile_dist)
+                zf.write(fp, rel.as_posix())
+        if src_web.is_dir():
+            for fp in sorted(src_web.rglob("*")):
+                if fp.is_file():
+                    rel = Path("mobile_web") / fp.relative_to(src_web)
+                    zf.write(fp, rel.as_posix())
+    print(f"[OK] Archive serveur mobile prête : {out_zip} ({out_zip.stat().st_size // (1024 * 1024)} Mo)")
+    return out_zip
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:

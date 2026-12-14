@@ -1204,7 +1204,7 @@ class DialogConfigurationSAV(QDialog):
         )
 
     def _check_velopack_updates(self) -> None:
-        from app_updater import check_for_updates_sync, download_and_apply_update
+        from app_updater import check_for_updates_sync, download_and_apply_update, update_local_mobile_server
 
         url = self.txt_update_url.text().strip() or None
         res = check_for_updates_sync(source_url=url)
@@ -1219,10 +1219,34 @@ class DialogConfigurationSAV(QDialog):
             )
             if rep == QMessageBox.StandardButton.Yes:
                 try:
-                    download_and_apply_update(res["manager"], res["update_info"])
+                    download_and_apply_update(res["manager"], res["update_info"], source_url=url)
                 except Exception as exc:
                     QMessageBox.critical(self, "Erreur mise à jour", str(exc))
             return
+        if status == "up_to_date" and res.get("mobile_outdated"):
+            cur_v = str(res.get("current_version") or "")
+            mob_v = str(res.get("mobile_version") or "inconnue")
+            rep_m = QMessageBox.question(
+                self,
+                "Mise à jour Serveur Mobile requise",
+                f"Le client Desktop est en v{cur_v}, mais le Serveur Mobile local est en v{mob_v}.\n\n"
+                f"Télécharger et mettre à jour le Serveur Mobile (service SAV_Serveur_Mobile_MCE) en v{cur_v} maintenant ?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if rep_m == QMessageBox.StandardButton.Yes:
+                try:
+                    upd_res = update_local_mobile_server(cur_v, source_url=url)
+                    if upd_res.get("updated"):
+                        self.lbl_turso_status.setStyleSheet("color: #15803D; font-weight: 600;")
+                        self.lbl_turso_status.setText(f"✅ Serveur Mobile mis à jour et redémarré (v{cur_v}).")
+                    else:
+                        self.lbl_turso_status.setStyleSheet("color: #B45309; font-weight: 600;")
+                        self.lbl_turso_status.setText(
+                            f"⚠️ Archive Serveur Mobile v{cur_v} non disponible sur la source de mise à jour."
+                        )
+                except Exception as exc:
+                    QMessageBox.critical(self, "Erreur mise à jour", str(exc))
+                return
         color = "#15803D" if status == "up_to_date" else ("#B45309" if status in ("not_installed", "unconfigured") else "#DC2626")
         self.lbl_turso_status.setStyleSheet(f"color: {color}; font-weight: 600;")
         self.lbl_turso_status.setText(msg)

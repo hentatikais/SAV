@@ -287,6 +287,7 @@ TRANSITIONS_AUTORISEES: Dict[StatutDossier, List[StatutDossier]] = {
     ],
     StatutDossier.ENLEVEMENT_PLANIFIE: [
         StatutDossier.BON_RETOUR_EMIS,
+        StatutDossier.RECU_USINE,
         StatutDossier.ANNULE,
     ],
     StatutDossier.BON_RETOUR_EMIS: [

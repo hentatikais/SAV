@@ -24,6 +24,7 @@ const state = {
   constatsRef: [],
   transportRef: { chauffeurs: [], camions: [], chauffeur_defaut: "" },
   allMissions: [],
+  historiqueOps: [],
   missionFilter: "TOUTES",
   selectedConstats: new Set(),
   currentDetail: null,
@@ -45,6 +46,10 @@ if ("serviceWorker" in navigator) {
 }
 
 const $ = (id) => document.getElementById(id);
+const tr = (k) => (window.SAV_I18N && window.SAV_I18N.t ? window.SAV_I18N.t(k) : k);
+const trStatut = (s) => (window.SAV_I18N && window.SAV_I18N.tStatut ? window.SAV_I18N.tStatut(s) : s);
+const trConstat = (c) => (window.SAV_I18N && window.SAV_I18N.tConstat ? window.SAV_I18N.tConstat(c) : c);
+const trGarantie = (g) => (window.SAV_I18N && window.SAV_I18N.tGarantie ? window.SAV_I18N.tGarantie(g) : g);
 
 /* =========================================================================
    FILE HORS-LIGNE & CACHE LOCAL INDEXEDDB (RG-38)
@@ -155,13 +160,13 @@ async function refreshOfflineBanner() {
   banner.classList.toggle("online-pending", online && count > 0);
   if (!online) {
     txt.textContent = count > 0
-      ? `🔴 Hors-ligne · ${count} action(s) en attente de synchro`
-      : "🔴 Hors-ligne · Consultation cache local & mise en file auto";
+      ? `🔴 ${count} ${tr("offline_pending_count")}`
+      : `🔴 ${tr("offline_no_queue")}`;
     btn.classList.add("hidden");
   } else {
     txt.textContent = state.syncing
-      ? `🔄 Synchronisation en cours (${count})...`
-      : `🟡 ${count} action(s) en attente de synchro`;
+      ? `🔄 ${tr("offline_syncing")} (${count})...`
+      : `🟡 ${count} ${tr("offline_pending_count")}`;
     btn.classList.remove("hidden");
     btn.disabled = state.syncing;
   }
@@ -209,7 +214,6 @@ async function flushOfflineQueue() {
       if (err && err.isNetworkError) {
         break;
       }
-      // Erreur métier (ex: 400/409) : ne pas bloquer la suite de la file
       continue;
     }
   }
@@ -269,7 +273,7 @@ async function apiFetch(path, options = {}) {
   try {
     resp = await fetch(path, Object.assign({}, options, { headers }));
   } catch (netErr) {
-    const err = new Error("Réseau indisponible.");
+    const err = new Error(tr("net_unavailable"));
     err.isNetworkError = true;
     throw err;
   }
@@ -277,10 +281,10 @@ async function apiFetch(path, options = {}) {
     state.token = "";
     localStorage.removeItem("sav_jwt");
     showScreen("screen-login");
-    throw new Error("Session expirée, veuillez vous reconnecter.");
+    throw new Error(tr("session_expired"));
   }
   const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw new Error(data.detail || `Erreur HTTP ${resp.status}`);
+  if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
   return data;
 }
 
@@ -310,7 +314,7 @@ async function downloadAuthPdf(pdfUrl, numeroDoc) {
   const resp = await fetch(pdfUrl, {
     headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
   });
-  if (!resp.ok) throw new Error(`Erreur HTTP ${resp.status}`);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   const blob = await resp.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -324,9 +328,9 @@ async function downloadAuthPdf(pdfUrl, numeroDoc) {
 
 function populateTransportSelects(transport) {
   state.transportRef = transport || { chauffeurs: [], camions: [], chauffeur_defaut: "" };
-  const chOpts = '<option value="">Chauffeur (par défaut : technicien domicile)</option>' +
+  const chOpts = `<option value="">${tr("opt_chauffeur")}</option>` +
     (state.transportRef.chauffeurs || []).map((c) => `<option value="${c}">${c}</option>`).join("");
-  const camOpts = '<option value="">Camion (optionnel)</option>' +
+  const camOpts = `<option value="">${tr("opt_camion")}</option>` +
     (state.transportRef.camions || []).map((c) => `<option value="${c}">${c}</option>`).join("");
 
   ["sel-chauffeur", "sel-mission-chauffeur"].forEach((id) => {
@@ -349,18 +353,23 @@ function renderFinanceBox(boxId, finances) {
     return;
   }
   box.classList.remove("hidden", "ok", "blocked");
+  const isAr = window.SAV_I18N && window.SAV_I18N.getLang() === "ar";
   if (!finances.est_payant) {
     box.classList.add("ok");
-    box.innerHTML = "✅ Dossier 100 % sous garantie (gratuit) — remise autorisée.";
+    box.innerHTML = isAr
+      ? "✅ الملف 100% تحت الضمان (مجاني) — التخفيض مسموح."
+      : "✅ Dossier 100 % sous garantie (gratuit) — remise autorisée.";
     return;
   }
   const dev = finances.devis_actif;
   const devTxt = dev
-    ? `Devis ${dev.numero_document} (${dev.statut_document}) : TTC ${dev.montant_ttc_affiche} · Encaissé ${dev.total_regle_affiche} · Reste ${dev.reste_a_payer_affiche}`
-    : "Aucun devis valorisé émis";
+    ? (isAr
+        ? `عرض السعر ${dev.numero_document} (${trStatut(dev.statut_document)}) : المجموع ${dev.montant_ttc_affiche} · المحصّل ${dev.total_regle_affiche} · المتبقي ${dev.reste_a_payer_affiche}`
+        : `Devis ${dev.numero_document} (${dev.statut_document}) : TTC ${dev.montant_ttc_affiche} · Encaissé ${dev.total_regle_affiche} · Reste ${dev.reste_a_payer_affiche}`)
+    : (isAr ? "لم يصدر عرض أسعار" : "Aucun devis valorisé émis");
   if (finances.peut_remettre) {
     box.classList.add("ok");
-    box.innerHTML = `✅ Soldé (RG-30 OK)<br/><span style="font-weight:500; font-size:13px;">${devTxt}</span>`;
+    box.innerHTML = `✅ ${tr("badge_paye")} (RG-30 OK)<br/><span style="font-weight:500; font-size:13px;">${devTxt}</span>`;
   } else {
     box.classList.add("blocked");
     box.innerHTML = `⛔ RG-30 : ${finances.message_rg30}<br/><span style="font-weight:500; font-size:13px;">${devTxt}</span>`;
@@ -394,6 +403,7 @@ $("btn-logout").addEventListener("click", () => {
   state.token = "";
   state.userRole = "";
   state.allMissions = [];
+  state.historiqueOps = [];
   localStorage.removeItem("sav_jwt");
   localStorage.removeItem("sav_role");
   clearLocalCache().catch(() => {});
@@ -401,7 +411,7 @@ $("btn-logout").addEventListener("click", () => {
 });
 
 /* =========================================================================
-   ÉCRAN 1 : MES MISSIONS DU JOUR (VISITES / ENLÈVEMENTS / LIVRAISONS)
+   ÉCRAN 1 : MES MISSIONS DU JOUR (VISITES / ENLÈVEMENTS / LIVRAISONS / HISTORIQUE)
    ========================================================================= */
 $("mission-filters").querySelectorAll("button[data-filter]").forEach((btn) => {
   btn.addEventListener("click", async () => {
@@ -417,7 +427,7 @@ $("mission-filters").querySelectorAll("button[data-filter]").forEach((btn) => {
 
 async function loadHistorique() {
   const container = $("visites-container");
-  container.innerHTML = '<div class="card">Chargement des anciennes opérations...</div>';
+  container.innerHTML = `<div class="card">${tr("loading_historique")}</div>`;
   try {
     const data = await apiFetch("/api/visites/historique");
     state.historiqueOps = data.operations || [];
@@ -437,7 +447,7 @@ function renderHistoriqueList() {
   container.innerHTML = "";
   const ops = state.historiqueOps || [];
   if (!ops.length) {
-    container.innerHTML = '<div class="card">Aucune ancienne opération enregistrée pour le moment.</div>';
+    container.innerHTML = `<div class="card">${tr("empty_historique")}</div>`;
     return;
   }
   ops.forEach((op) => {
@@ -460,14 +470,14 @@ function renderHistoriqueList() {
     card.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
         <strong>${op.numero_dossier}</strong>
-        <span class="badge ${stCls}">${st}</span>
+        <span class="badge ${stCls}">${trStatut(st)}</span>
       </div>
       <div style="margin:6px 0 2px 0; font-size:17px;">${op.nom_raison_sociale || ""}</div>
       <div style="color:var(--muted); font-size:13px; margin-bottom:6px;">${op.adresse_intervention || ""} ${dtTxt ? "· " + dtTxt : ""}</div>
       ${docsHtml}
       <div class="row" style="margin-top:8px;">
-        ${tel ? `<a class="btn secondary" href="tel:${tel}">📞 Appeler</a>` : ""}
-        <button type="button" class="btn secondary btn-hist-open">👁 Voir le détail</button>
+        ${tel ? `<a class="btn secondary" href="tel:${tel}">${tr("btn_call")}</a>` : ""}
+        <button type="button" class="btn secondary btn-hist-open">${tr("btn_view_detail")}</button>
       </div>
     `;
     card.querySelector(".btn-hist-open").addEventListener("click", () => openDossierMission(op.id_reclamation));
@@ -487,13 +497,13 @@ function renderMissionsList() {
     (v) => state.missionFilter === "TOUTES" || (v.type_mission || "VISITE") === state.missionFilter
   );
   if (!filtered.length) {
-    container.innerHTML = '<div class="card">Aucune mission dans cette catégorie pour le moment.</div>';
+    container.innerHTML = `<div class="card">${tr("empty_missions")}</div>`;
     return;
   }
   const missionMeta = {
-    VISITE: { badge: "🏠 VISITE", cls: "blue", btn: "Ouvrir la visite", btnCls: "ok" },
-    ENLEVEMENT: { badge: "🚚 ENLÈVEMENT BE-", cls: "warn", btn: "Confirmer enlèvement", btnCls: "warn" },
-    LIVRAISON: { badge: "📦 LIVRAISON BL-", cls: "ok", btn: "Livrer & Faire signer", btnCls: "ok" },
+    VISITE: { badge: tr("badge_visite"), cls: "blue", btn: tr("btn_open_visite"), btnCls: "ok" },
+    ENLEVEMENT: { badge: tr("badge_enlevement"), cls: "warn", btn: tr("btn_confirm_enlev"), btnCls: "warn" },
+    LIVRAISON: { badge: tr("badge_livraison"), cls: "ok", btn: tr("btn_confirm_liv"), btnCls: "ok" },
   };
   filtered.forEach((v) => {
     const tMission = v.type_mission || "VISITE";
@@ -503,13 +513,13 @@ function renderMissionsList() {
     const tel = v.telephone || "";
     const waTel = tel.replace(/\D/g, "");
     const waUrl = waTel
-      ? `https://wa.me/${waTel.length === 8 ? "216" + waTel : waTel}?text=${encodeURIComponent("Bonjour, service SAV Meubles Cinq Etoiles — dossier " + v.numero_dossier)}`
+      ? `https://wa.me/${waTel.length === 8 ? "216" + waTel : waTel}?text=${encodeURIComponent(`${tr("wa_greeting")} ${v.numero_dossier}`)}`
       : "#";
     const rg30Badge = v.est_payant
       ? (v.peut_remettre
-          ? '<span class="badge ok">Soldé</span>'
-          : `<span class="badge danger">⛔ Reste ${v.reste_a_payer_affiche || v.reste_a_payer || "à payer"}</span>`)
-      : '<span class="badge ok">Garantie</span>';
+          ? `<span class="badge ok">${tr("badge_paye")}</span>`
+          : `<span class="badge danger">⛔ ${tr("badge_reste")} ${v.reste_a_payer_affiche || v.reste_a_payer || ""}</span>`)
+      : `<span class="badge ok">${tr("badge_garantie")}</span>`;
 
     card.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
@@ -520,15 +530,15 @@ function renderMissionsList() {
         </div>
       </div>
       <div style="margin:6px 0 2px 0; font-size:17px;">${v.nom_raison_sociale}</div>
-      <div style="color:var(--muted); font-size:13px; margin-bottom:6px;">${v.adresse_intervention || ""} · ${v.statut_global}</div>
+      <div style="color:var(--muted); font-size:13px; margin-bottom:6px;">${v.adresse_intervention || ""} · ${trStatut(v.statut_global)}</div>
       <div class="row">
-        <a class="btn secondary" href="tel:${tel}">📞 Appeler</a>
-        <a class="btn secondary" target="_blank" rel="noopener noreferrer" href="${waUrl}">💬 WhatsApp</a>
-        <a class="btn secondary" target="_blank" rel="noopener noreferrer" href="https://maps.google.com/?q=${encodeURIComponent(v.adresse_intervention || v.nom_raison_sociale)}">🗺 GPS</a>
+        ${tel ? `<a class="btn secondary" href="tel:${tel}">${tr("btn_call")}</a>` : ""}
+        <a class="btn secondary" target="_blank" rel="noopener noreferrer" href="${waUrl}">${tr("btn_whatsapp")}</a>
+        <a class="btn secondary" target="_blank" rel="noopener noreferrer" href="https://maps.google.com/?q=${encodeURIComponent(v.adresse_intervention || v.nom_raison_sociale)}">${tr("btn_gps")}</a>
       </div>
       <div class="row">
         <button class="btn ${meta.btnCls} btn-open">${meta.btn}</button>
-        <button class="btn danger btn-absent">Client absent</button>
+        <button class="btn danger btn-absent">${tr("btn_client_absent")}</button>
       </div>
     `;
     card.querySelector(".btn-open").addEventListener("click", () => openDossierMission(v.id_reclamation));
@@ -626,10 +636,12 @@ function openDossierDetailObj(detail) {
    ÉCRAN 2 : CONSTAT VISITE, AUDIO LOCAL & PHOTOS
    ========================================================================= */
 function updateChipVisual(btn, libelle, active) {
+  btn.dataset.origLabel = libelle;
   btn.classList.toggle("active", active);
   const colorCls = CHIP_COLOR_CLASSES[libelle];
   if (colorCls) btn.classList.toggle(colorCls, active);
-  btn.textContent = active ? `✓ ${libelle}` : libelle;
+  const label = trConstat(libelle);
+  btn.textContent = active ? `✓ ${label}` : label;
 }
 
 function openVisiteScreen(detail) {
@@ -658,20 +670,20 @@ function openVisiteScreen(detail) {
   $("dt-enlev-fin").value = enFin;
 
   const lignesHtml = (detail.lignes || [])
-    .map((l) => `<li>${l.designation}${l.est_partie_libre ? ` [${l.libelle_partie}]` : ""} — <b>${l.type_garantie_retenu}</b></li>`)
+    .map((l) => `<li>${l.designation}${l.est_partie_libre ? ` [${l.libelle_partie}]` : ""} — <b>${trGarantie(l.type_garantie_retenu)}</b></li>`)
     .join("");
   const rdvInfo = detail.date_rdv_prevue
-    ? `<div style="margin-top:4px; font-size:13px; color:#93C5FD;">RDV prévu : ${detail.date_rdv_prevue.replace("T", " à ")}</div>`
+    ? `<div style="margin-top:4px; font-size:13px; color:#93C5FD;">${tr("rdv_prevu")} : ${detail.date_rdv_prevue.replace("T", " à ")}</div>`
     : "";
   const passageInfo = detail.date_passage_reelle
-    ? `<div style="margin-top:2px; font-size:13px; color:#86EFAC;">Passage réel enregistré : ${detail.date_passage_reelle.replace("T", " à ")}</div>`
+    ? `<div style="margin-top:2px; font-size:13px; color:#86EFAC;">${tr("passage_reel")} : ${detail.date_passage_reelle.replace("T", " à ")}</div>`
     : "";
 
   const headerEl = $("detail-header");
   headerEl.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center;">
       <strong>${detail.numero_dossier}</strong>
-      <span class="badge ${detail.contient_lignes_payantes ? "warn" : "ok"}">${detail.contient_lignes_payantes ? "PAYANT" : "SOUS GARANTIE"}</span>
+      <span class="badge ${detail.contient_lignes_payantes ? "warn" : "ok"}">${detail.contient_lignes_payantes ? tr("badge_payant") : tr("badge_sous_garantie")}</span>
     </div>
     <div style="margin-top:4px;">${detail.client.nom_raison_sociale}</div>
     <span style="color:var(--muted); font-size:14px;">${detail.adresse_intervention || ""}</span>
@@ -740,11 +752,7 @@ $("btn-goto-sortie").addEventListener("click", () => {
   const isRetour = sel.has(CONSTAT_RETOUR_ATELIER);
 
   if (!isReglage && !isPiece && !isHG && !isRetour) {
-    setStatus(
-      "constat-err",
-      "Obligatoire : sélectionnez au moins une issue (Réglage sur place, Pièce à commander, Dommage client / hors garantie ou Retour atelier).",
-      "err"
-    );
+    setStatus("constat-err", tr("constat_required"), "err");
     return;
   }
   $("constat-err").classList.add("hidden");
@@ -761,10 +769,11 @@ $("btn-goto-sortie").addEventListener("click", () => {
   $("card-issue-retour").classList.toggle("hidden", !showRetour);
 
   const dtVal = $("dt-passage-reel").value || toLocalDateTimeInputValue(new Date());
+  const constatsTxt = Array.from(sel).map(trConstat).join(" · ");
   $("sortie-summary").innerHTML = `
     <strong>${state.currentDetail.numero_dossier}</strong> — ${state.currentDetail.client.nom_raison_sociale}<br/>
-    <span style="color:#86EFAC;">Passage réel : ${dtVal.replace("T", " à ")}</span><br/>
-    <span style="color:var(--muted);">Constats : ${Array.from(sel).join(" · ")}</span>
+    <span style="color:#86EFAC;">${tr("passage_reel")} : ${dtVal.replace("T", " à ")}</span><br/>
+    <span style="color:var(--muted);">${constatsTxt}</span>
   `;
   $("sortie-status").classList.add("hidden");
   $("link-br-pdf").classList.add("hidden");
@@ -777,18 +786,18 @@ $("btn-back-constat").addEventListener("click", () => showScreen("screen-constat
 $("btn-record").addEventListener("click", async () => {
   if (!state.recording) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setStatus("stt-status", "Micro indisponible : ouvrez l'application en HTTPS (Tailscale) et autorisez le microphone.", "err");
+      setStatus("stt-status", "Micro indisponible : HTTPS requis.", "err");
       return;
     }
     if (typeof MediaRecorder === "undefined") {
-      setStatus("stt-status", "Enregistrement audio non supporté par ce navigateur.", "err");
+      setStatus("stt-status", "MediaRecorder indisponible.", "err");
       return;
     }
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (err) {
-      setStatus("stt-status", `Accès microphone refusé : ${err.message || err}`, "err");
+      setStatus("stt-status", `${tr("err_prefix")}${err.message || err}`, "err");
       return;
     }
 
@@ -805,7 +814,7 @@ $("btn-record").addEventListener("click", async () => {
       state.mediaRecorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
     } catch (err) {
       stream.getTracks().forEach((t) => t.stop());
-      setStatus("stt-status", `Initialisation enregistreur impossible : ${err.message || err}`, "err");
+      setStatus("stt-status", `${tr("err_prefix")}${err.message || err}`, "err");
       return;
     }
 
@@ -819,7 +828,7 @@ $("btn-record").addEventListener("click", async () => {
       const ext = actualMime.includes("mp4") ? "mp4" : (actualMime.includes("ogg") ? "ogg" : "webm");
       const blob = new Blob(state.audioChunks, { type: actualMime });
       if (!blob.size) {
-        setStatus("stt-status", "Enregistrement trop court (audio vide). Maintenez au moins 1 seconde.", "warn");
+        setStatus("stt-status", "Audio vide.", "warn");
         return;
       }
       const fd = new FormData();
@@ -829,7 +838,7 @@ $("btn-record").addEventListener("click", async () => {
         fd.append("langue", sttLangEl.value);
       }
       $("btn-record").disabled = true;
-      setStatus("stt-status", "Transcription locale (faster-whisper) en cours...");
+      setStatus("stt-status", "Transcription...");
       try {
         const res = await apiFetch(`/api/visites/${state.currentDetail.id_reclamation}/audio-cr`, {
           method: "POST",
@@ -840,35 +849,32 @@ $("btn-record").addEventListener("click", async () => {
         if (added) {
           const prev = ($("txt-cr").value || "").trim();
           $("txt-cr").value = prev ? `${prev}\n${added}` : added;
-          setStatus("stt-status", `Transcrit (${res.langue_detectee}, ${res.duration_sec}s) — audio archivé.`, "ok");
+          setStatus("stt-status", `${added ? "OK" : ""} (${res.langue_detectee || ""}, ${res.duration_sec || 0}s)`, "ok");
         } else {
-          setStatus("stt-status", `Audio archivé (${res.duration_sec}s), aucune parole détectée.`, "warn");
+          setStatus("stt-status", `(${res.duration_sec || 0}s)`, "warn");
         }
       } catch (err) {
-        setStatus("stt-status", `Erreur transcription : ${err.message}`, "err");
+        setStatus("stt-status", `${tr("err_prefix")}${err.message}`, "err");
       } finally {
         $("btn-record").disabled = false;
       }
     };
     state.mediaRecorder.start(250);
     state.recording = true;
-    const _t = (k, fb) => (window.SAV_I18N && window.SAV_I18N.t ? window.SAV_I18N.t(k) : fb);
-    setStatus("stt-status", _t("rec_start", "🎙 Enregistrement en cours... parlez puis cliquez sur Arrêter."), "warn");
-    $("btn-record").textContent = _t("rec_stop_btn", "⏹ Arrêter & transcrire");
+    setStatus("stt-status", tr("rec_start"), "warn");
+    $("btn-record").textContent = tr("rec_stop_btn");
     $("btn-record").classList.replace("warn", "danger");
   } else {
     try {
       state.mediaRecorder.stop();
     } catch (_) {}
     state.recording = false;
-    const _t = (k, fb) => (window.SAV_I18N && window.SAV_I18N.t ? window.SAV_I18N.t(k) : fb);
-    $("btn-record").textContent = _t("rec_start_btn", "🎙 Maintenir / Cliquer pour dicter");
+    $("btn-record").textContent = tr("rec_start_btn");
     $("btn-record").classList.replace("danger", "warn");
   }
 });
 
 async function compressPhotoClientSide(file, maxDim = 1600, quality = 0.82) {
-  // Compression côté téléphone avant envoi (8 Mo -> ~200 Ko = upload 30x plus rapide en 4G)
   if (!file || !file.type || !file.type.startsWith("image/") || file.size < 250 * 1024) {
     return file;
   }
@@ -936,9 +942,8 @@ async function renderPhotosGallery(pieces) {
 async function uploadPhoto(inputEl, typePiece) {
   const rawFile = inputEl.files && inputEl.files[0];
   if (!rawFile || !state.currentDetail) return;
-  const _t = (k, fb) => (window.SAV_I18N && window.SAV_I18N.t ? window.SAV_I18N.t(k) : fb);
   const path = `/api/visites/${state.currentDetail.id_reclamation}/photos`;
-  setStatus("photo-status", _t("photo_compress", "Compression et envoi de la photo..."));
+  setStatus("photo-status", tr("photo_compress"));
   const file = await compressPhotoClientSide(rawFile);
   const queuePhoto = async () => {
     await enqueueOffline({
@@ -952,9 +957,9 @@ async function uploadPhoto(inputEl, typePiece) {
     });
     const localObjUrl = URL.createObjectURL(file);
     state.currentDetail.pieces_jointes = state.currentDetail.pieces_jointes || [];
-    state.currentDetail.pieces_jointes.push({ type: typePiece, nom_original: `${file.name} (en attente)`, localObjUrl });
+    state.currentDetail.pieces_jointes.push({ type: typePiece, nom_original: `${file.name}`, localObjUrl });
     await renderPhotosGallery(state.currentDetail.pieces_jointes);
-    setStatus("photo-status", `Hors-ligne : photo (${typePiece}) enregistrée en file d'attente.`, "warn");
+    setStatus("photo-status", tr("photo_offline"), "warn");
   };
 
   if (!navigator.onLine) {
@@ -966,7 +971,7 @@ async function uploadPhoto(inputEl, typePiece) {
   fd.append("type_piece", typePiece);
   try {
     const res = await apiFetch(path, { method: "POST", body: fd });
-    setStatus("photo-status", `Photo (${typePiece}) enregistrée.`, "ok");
+    setStatus("photo-status", tr("photo_ok"), "ok");
     if (res.url) {
       state.currentDetail.pieces_jointes = state.currentDetail.pieces_jointes || [];
       state.currentDetail.pieces_jointes.push({
@@ -981,7 +986,7 @@ async function uploadPhoto(inputEl, typePiece) {
     if (err && err.isNetworkError) {
       await queuePhoto();
     } else {
-      setStatus("photo-status", `Erreur photo : ${err.message}`, "err");
+      setStatus("photo-status", `${tr("err_prefix")}${err.message}`, "err");
     }
   }
 }
@@ -1029,7 +1034,7 @@ $("btn-clear-mission-sig").addEventListener("click", () => missionSig.clear());
    ÉCRAN 3 : SOUMISSION VISITE (AVEC FILE HORS-LIGNE)
    ========================================================================= */
 async function submitCR(statutCible, extraBody = {}) {
-  setStatus("sortie-status", "Enregistrement en cours...");
+  setStatus("sortie-status", tr("saving_msg"));
   $("link-br-pdf").classList.add("hidden");
   const payload = Object.assign(
     {
@@ -1050,7 +1055,7 @@ async function submitCR(statutCible, extraBody = {}) {
       { id_reclamation: state.currentDetail.id_reclamation, label: `CR ${state.currentDetail.numero_dossier}` }
     );
     if (outcome.queued) {
-      setStatus("sortie-status", "🟡 Hors-ligne : compte-rendu mis en file d'attente (synchro auto au retour du réseau).", "warn");
+      setStatus("sortie-status", tr("queued_cr"), "warn");
       return;
     }
     const res = outcome.data;
@@ -1058,21 +1063,21 @@ async function submitCR(statutCible, extraBody = {}) {
     if (res.pdf_url) {
       state.lastPdfUrl = res.pdf_url;
       state.lastPdfNumero = res.numero_document || "BL-SAV";
-      setStatus("sortie-status", `Dossier clôturé — Bon de Livraison ${res.numero_document} généré.`, "ok");
-      $("link-br-pdf").textContent = `📥 Télécharger / Partager PDF ${res.numero_document}`;
+      setStatus("sortie-status", `${tr("closed_bl")} — ${res.numero_document}`, "ok");
+      $("link-br-pdf").textContent = `${tr("download_pdf")} ${res.numero_document}`;
       $("link-br-pdf").classList.remove("hidden");
     } else if (res.message) {
       setStatus("sortie-status", res.message, "ok");
     } else {
-      setStatus("sortie-status", `Dossier mis à jour : ${res.statut_global}`, "ok");
+      setStatus("sortie-status", `${tr("updated_status")} : ${trStatut(res.statut_global)}`, "ok");
     }
   } catch (err) {
-    setStatus("sortie-status", `Refusé : ${err.message}`, "err");
+    setStatus("sortie-status", `${tr("refused_prefix")}${err.message}`, "err");
   }
 }
 
 async function submitRetour(typeDoc) {
-  setStatus("sortie-status", "Émission du document en cours...");
+  setStatus("sortie-status", tr("sending_doc"));
   $("link-br-pdf").classList.add("hidden");
   const isBE = typeDoc === "BON_ENLEVEMENT";
   const body = {
@@ -1097,21 +1102,18 @@ async function submitRetour(typeDoc) {
       { id_reclamation: state.currentDetail.id_reclamation, label: `${typeDoc} ${state.currentDetail.numero_dossier}` }
     );
     if (outcome.queued) {
-      setStatus("sortie-status", `🟡 Hors-ligne : émission ${typeDoc} mise en file d'attente.`, "warn");
+      setStatus("sortie-status", tr("queued_doc"), "warn");
       return;
     }
     const res = outcome.data;
     state.currentDetail.row_version = res.row_version;
     state.lastPdfUrl = res.pdf_url;
     state.lastPdfNumero = res.numero_document;
-    const label = isBE
-      ? `Bon d'Enlèvement ${res.numero_document} créé (enlèvement prévu : ${(res.date_enlevement_prevue || "").replace("T", " à ")}).`
-      : `Bon de Retour ${res.numero_document} créé.`;
-    setStatus("sortie-status", label, "ok");
-    $("link-br-pdf").textContent = `📥 Télécharger / Partager PDF ${res.numero_document}`;
+    setStatus("sortie-status", `${res.numero_document} — OK`, "ok");
+    $("link-br-pdf").textContent = `${tr("download_pdf")} ${res.numero_document}`;
     $("link-br-pdf").classList.remove("hidden");
   } catch (err) {
-    setStatus("sortie-status", `Erreur : ${err.message}`, "err");
+    setStatus("sortie-status", `${tr("err_prefix")}${err.message}`, "err");
   }
 }
 
@@ -1120,7 +1122,7 @@ $("link-br-pdf").addEventListener("click", async () => {
   try {
     await downloadAuthPdf(state.lastPdfUrl, state.lastPdfNumero);
   } catch (err) {
-    setStatus("sortie-status", `Erreur téléchargement PDF : ${err.message}`, "err");
+    setStatus("sortie-status", `${tr("pdf_err")} : ${err.message}`, "err");
   }
 });
 
@@ -1151,21 +1153,21 @@ function openChauffeurMissionScreen(detail) {
   const isEnlev = detail.type_mission === "ENLEVEMENT";
   const isLiv = detail.type_mission === "LIVRAISON";
   const lignesHtml = (detail.lignes || [])
-    .map((l) => `<li>${l.designation}${l.est_partie_libre ? ` [${l.libelle_partie}]` : ""} — <b>${l.type_garantie_retenu}</b></li>`)
+    .map((l) => `<li>${l.designation}${l.est_partie_libre ? ` [${l.libelle_partie}]` : ""} — <b>${trGarantie(l.type_garantie_retenu)}</b></li>`)
     .join("");
   const slotTxt = isEnlev && detail.date_enlevement_prevue
-    ? `<div style="margin-top:4px; font-size:13px; color:#FDE68A;">Enlèvement prévu : ${detail.date_enlevement_prevue.replace("T", " à ")}</div>`
+    ? `<div style="margin-top:4px; font-size:13px; color:#FDE68A;">${tr("enlev_prevu")} : ${detail.date_enlevement_prevue.replace("T", " à ")}</div>`
     : (isLiv && detail.date_livraison_prevue
-        ? `<div style="margin-top:4px; font-size:13px; color:#86EFAC;">Livraison prévue : ${detail.date_livraison_prevue.replace("T", " à ")}</div>`
+        ? `<div style="margin-top:4px; font-size:13px; color:#86EFAC;">${tr("liv_prevue")} : ${detail.date_livraison_prevue.replace("T", " à ")}</div>`
         : "");
 
   $("mission-header").innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center;">
       <strong>${detail.numero_dossier}</strong>
-      <span class="badge ${isEnlev ? "warn" : "ok"}">${isEnlev ? "🚚 ENLÈVEMENT" : "📦 LIVRAISON"}</span>
+      <span class="badge ${isEnlev ? "warn" : "ok"}">${isEnlev ? tr("badge_enlevement") : tr("badge_livraison")}</span>
     </div>
     <div style="margin-top:4px; font-size:17px;">${detail.client.nom_raison_sociale}</div>
-    <div style="color:var(--muted); font-size:14px;">${detail.adresse_intervention || ""} · Tél : ${detail.client.telephone || "-"}</div>
+    <div style="color:var(--muted); font-size:14px;">${detail.adresse_intervention || ""} · ${tr("tel_label")} : ${detail.client.telephone || "-"}</div>
     ${slotTxt}
     <ul style="padding-left:18px; margin:8px 0 0 0;">${lignesHtml}</ul>
   `;
@@ -1193,7 +1195,7 @@ $("chk-mission-derog").addEventListener("change", () => {
 $("btn-mission-back").addEventListener("click", loadVisites);
 
 $("btn-confirm-enlevement").addEventListener("click", async () => {
-  setStatus("mission-status", "Enregistrement de l'enlèvement...");
+  setStatus("mission-status", tr("saving_msg"));
   $("link-mission-pdf").classList.add("hidden");
   const body = {
     row_version: state.currentDetail.row_version,
@@ -1210,25 +1212,25 @@ $("btn-confirm-enlevement").addEventListener("click", async () => {
       { id_reclamation: state.currentDetail.id_reclamation, label: `Enlèvement ${state.currentDetail.numero_dossier}` }
     );
     if (outcome.queued) {
-      setStatus("mission-status", "🟡 Hors-ligne : enlèvement signé mis en file d'attente.", "warn");
+      setStatus("mission-status", tr("queued_enlev"), "warn");
       return;
     }
     const res = outcome.data;
     state.currentDetail.row_version = res.row_version;
     state.lastMissionPdfUrl = res.pdf_url || "";
     state.lastMissionPdfNumero = res.numero_document || "BR-SAV";
-    setStatus("mission-status", `✅ Enlèvement confirmé (${res.statut_global}) — ${res.numero_document || "OK"}.`, "ok");
+    setStatus("mission-status", `✅ ${tr("enlev_ok")} (${trStatut(res.statut_global)}) — ${res.numero_document || "OK"}.`, "ok");
     if (state.lastMissionPdfUrl) {
-      $("link-mission-pdf").textContent = `📥 Télécharger / Partager PDF ${state.lastMissionPdfNumero}`;
+      $("link-mission-pdf").textContent = `${tr("download_pdf")} ${state.lastMissionPdfNumero}`;
       $("link-mission-pdf").classList.remove("hidden");
     }
   } catch (err) {
-    setStatus("mission-status", `Refusé : ${err.message}`, "err");
+    setStatus("mission-status", `${tr("refused_prefix")}${err.message}`, "err");
   }
 });
 
 $("btn-confirm-livraison").addEventListener("click", async () => {
-  setStatus("mission-status", "Enregistrement de la livraison...");
+  setStatus("mission-status", tr("saving_msg"));
   $("link-mission-pdf").classList.add("hidden");
   const body = {
     row_version: state.currentDetail.row_version,
@@ -1245,20 +1247,20 @@ $("btn-confirm-livraison").addEventListener("click", async () => {
       { id_reclamation: state.currentDetail.id_reclamation, label: `Livraison ${state.currentDetail.numero_dossier}` }
     );
     if (outcome.queued) {
-      setStatus("mission-status", "🟡 Hors-ligne : livraison signée mise en file d'attente.", "warn");
+      setStatus("mission-status", tr("queued_liv"), "warn");
       return;
     }
     const res = outcome.data;
     state.currentDetail.row_version = res.row_version;
     state.lastMissionPdfUrl = res.pdf_url || "";
     state.lastMissionPdfNumero = res.numero_document || "BL-SAV";
-    setStatus("mission-status", `✅ Livraison confirmée & clôturée — ${res.numero_document}.`, "ok");
+    setStatus("mission-status", `✅ ${tr("liv_ok")} — ${res.numero_document}.`, "ok");
     if (state.lastMissionPdfUrl) {
-      $("link-mission-pdf").textContent = `📥 Télécharger / Partager PDF ${state.lastMissionPdfNumero}`;
+      $("link-mission-pdf").textContent = `${tr("download_pdf")} ${state.lastMissionPdfNumero}`;
       $("link-mission-pdf").classList.remove("hidden");
     }
   } catch (err) {
-    setStatus("mission-status", `Refusé : ${err.message}`, "err");
+    setStatus("mission-status", `${tr("refused_prefix")}${err.message}`, "err");
   }
 });
 
@@ -1267,7 +1269,7 @@ $("link-mission-pdf").addEventListener("click", async () => {
   try {
     await downloadAuthPdf(state.lastMissionPdfUrl, state.lastMissionPdfNumero);
   } catch (err) {
-    setStatus("mission-status", `Erreur téléchargement PDF : ${err.message}`, "err");
+    setStatus("mission-status", `${tr("pdf_err")} : ${err.message}`, "err");
   }
 });
 
@@ -1294,7 +1296,7 @@ function stopQrCamera() {
 
 async function startQrCamera() {
   if (!("BarcodeDetector" in window)) {
-    setStatus("qr-cam-status", "Scan caméra natif non supporté sur ce navigateur : utilisez la saisie manuelle / douchette ci-dessous.", "warn");
+    setStatus("qr-cam-status", tr("qr_unsupported"), "warn");
     return;
   }
   try {
@@ -1307,7 +1309,7 @@ async function startQrCamera() {
     await video.play();
     $("btn-qr-start").classList.add("hidden");
     $("btn-qr-stop").classList.remove("hidden");
-    setStatus("qr-cam-status", "Visez le QR code de l'étiquette SAV...");
+    setStatus("qr-cam-status", tr("qr_aim"));
 
     const tick = async () => {
       if (!state.qrStream) return;
@@ -1325,7 +1327,7 @@ async function startQrCamera() {
     };
     state.qrRafId = requestAnimationFrame(tick);
   } catch (err) {
-    setStatus("qr-cam-status", `Caméra inaccessible : ${err.message}`, "err");
+    setStatus("qr-cam-status", `${tr("qr_cam_err")} : ${err.message}`, "err");
   }
 }
 
@@ -1334,12 +1336,12 @@ function renderAtelierPointageCard(detail) {
   card.classList.remove("hidden");
   $("qr-atelier-status").classList.add("hidden");
   const lignesHtml = (detail.lignes || [])
-    .map((l) => `<li>${l.designation} — <b>${l.type_garantie_retenu}</b></li>`)
+    .map((l) => `<li>${l.designation} — <b>${trGarantie(l.type_garantie_retenu)}</b></li>`)
     .join("");
   $("qr-atelier-header").innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center;">
       <strong>${detail.numero_dossier}</strong>
-      <span class="badge blue">${detail.statut_global}</span>
+      <span class="badge blue">${trStatut(detail.statut_global)}</span>
     </div>
     <div style="margin-top:4px;">${detail.client.nom_raison_sociale}</div>
     <ul style="padding-left:18px; margin:6px 0 0 0;">${lignesHtml}</ul>
@@ -1349,30 +1351,30 @@ function renderAtelierPointageCard(detail) {
   actDiv.innerHTML = "";
   const transitions = detail.transitions_rapides_atelier || [];
   if (!transitions.length) {
-    actDiv.innerHTML = `<div class="status-msg">Aucune action atelier directe disponible depuis <b>${detail.statut_global}</b>.</div>`;
+    actDiv.innerHTML = `<div class="status-msg">${tr("no_atelier_actions")} <b>${trStatut(detail.statut_global)}</b>.</div>`;
     return;
   }
-  transitions.forEach((tr) => {
+  transitions.forEach((trItem) => {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = tr.statut_cible === "REPARE" ? "btn ok" : (tr.statut_cible === "ATTENTE_PIECES" ? "btn warn" : "btn");
-    b.textContent = tr.libelle;
+    b.className = trItem.statut_cible === "REPARE" ? "btn ok" : (trItem.statut_cible === "ATTENTE_PIECES" ? "btn warn" : "btn");
+    b.textContent = trItem.libelle;
     b.addEventListener("click", async () => {
-      setStatus("qr-atelier-status", "Pointage en cours...");
+      setStatus("qr-atelier-status", tr("saving_msg"));
       try {
         const outcome = await postJsonOrQueue(
           `/api/dossiers/${detail.id_reclamation}/pointage-atelier`,
-          { statut_cible: tr.statut_cible, row_version: detail.row_version },
-          { id_reclamation: detail.id_reclamation, label: `Atelier ${detail.numero_dossier} -> ${tr.statut_cible}` }
+          { statut_cible: trItem.statut_cible, row_version: detail.row_version },
+          { id_reclamation: detail.id_reclamation, label: `Atelier ${detail.numero_dossier} -> ${trItem.statut_cible}` }
         );
         if (outcome.queued) {
-          setStatus("qr-atelier-status", `🟡 Hors-ligne : pointage ${tr.statut_cible} mis en file d'attente.`, "warn");
+          setStatus("qr-atelier-status", tr("queued_atelier"), "warn");
           return;
         }
         renderAtelierPointageCard(outcome.data);
-        setStatus("qr-atelier-status", `✅ Dossier ${outcome.data.numero_dossier} passé à ${outcome.data.statut_global}.`, "ok");
+        setStatus("qr-atelier-status", `✅ ${outcome.data.numero_dossier} → ${trStatut(outcome.data.statut_global)}.`, "ok");
       } catch (err) {
-        setStatus("qr-atelier-status", `Refusé : ${err.message}`, "err");
+        setStatus("qr-atelier-status", `${tr("refused_prefix")}${err.message}`, "err");
       }
     });
     actDiv.appendChild(b);
@@ -1383,7 +1385,7 @@ async function lookupByQrCode(rawCode) {
   const code = (rawCode || "").trim().toUpperCase();
   if (!code) return;
   $("qr-atelier-card").classList.add("hidden");
-  setStatus("qr-cam-status", `Recherche du dossier ${code}...`);
+  setStatus("qr-cam-status", `${tr("qr_looking_up")} ${code}...`);
   try {
     const detail = await apiFetch(`/api/dossiers/par-numero/${encodeURIComponent(code)}`);
     await cachePut(`detail:${detail.id_reclamation}`, detail);
@@ -1443,6 +1445,26 @@ if ($("btn-install-pwa")) {
     if (bar) bar.classList.add("hidden");
   });
 }
+
+/* =========================================================================
+   RAFRAÎCHISSEMENT DYNAMIQUE AU CHANGEMENT DE LANGUE
+   ========================================================================= */
+window.onSavLangChanged = function () {
+  refreshOfflineBanner().catch(() => {});
+  if (!$("screen-list").classList.contains("hidden")) {
+    if (state.missionFilter === "HISTORIQUE") {
+      renderHistoriqueList();
+    } else {
+      renderMissionsList();
+    }
+  }
+  if (!$("screen-constat").classList.contains("hidden") && state.currentDetail) {
+    renderFinanceBox("detail-finance-box", state.currentDetail.finances);
+  }
+  if (!$("screen-mission").classList.contains("hidden") && state.currentDetail) {
+    renderFinanceBox("mission-finance-box", state.currentDetail.finances);
+  }
+};
 
 /* =========================================================================
    DÉMARRAGE

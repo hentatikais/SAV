@@ -21,6 +21,7 @@ Permet sur les postes réseau (même lorsque l'application principale est fermé
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -56,11 +57,13 @@ from docs_generator import (
     generer_fiche_prise_en_charge_pdf,
     generer_fiche_visite_pdf,
 )
-from i18n import install_auto_translator, set_langue, tr_statut, tr_type_alerte
+from i18n import get_langue, install_auto_translator, is_rtl, set_langue, tr_statut, tr_type_alerte
+from i18n_ui_ar import translate_ui_text_ar
 from models import (
     SAVDocument,
     SAVReclamation,
     SAVUtilisateur,
+    STATUTS_EMISSION_DOCUMENT,
     StatutDossier,
     TypeDocument,
 )
@@ -75,11 +78,110 @@ from windows_notifications import (
     ServerAlertNotifier,
     _acquire_single_instance_mutex,
     _release_single_instance_mutex,
+    read_active_desktop_session,
     resolve_velopack_desktop_exe,
     run_client_alert_agent,
 )
 
 logger = logging.getLogger("sav.tray_agent")
+
+
+def _tx_ui(text: str) -> str:
+    return translate_ui_text_ar(text) if get_langue() == "ar" else text
+
+
+class AlertToastBanner(QWidget):
+    """
+    Notification visuelle flottante (en coin d'écran, sans prise de focus).
+    Garantit la visibilité à l'écran même en RDP / Windows Server lorsque les ballons Explorer sont masqués.
+    """
+
+    def __init__(self, on_click: Any) -> None:
+        super().__init__(
+            None,
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.WindowDoesNotAcceptFocus,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self._on_click = on_click
+        self.setFixedWidth(420)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setSpacing(6)
+
+        hdr = QHBoxLayout()
+        self.lbl_title = QLabel("")
+        self.lbl_title.setStyleSheet("font-weight: 700; font-size: 10.5pt; color: #FFFFFF;")
+        self.lbl_title.setWordWrap(True)
+        btn_close = QPushButton("×")
+        btn_close.setFixedSize(22, 22)
+        btn_close.setStyleSheet(
+            "background: transparent; color: #FFFFFF; border: none; font-weight: 700; font-size: 13pt;"
+        )
+        btn_close.clicked.connect(self.hide)
+        hdr.addWidget(self.lbl_title, 1)
+        hdr.addWidget(btn_close)
+        lay.addLayout(hdr)
+
+        self.lbl_body = QLabel("")
+        self.lbl_body.setWordWrap(True)
+        self.lbl_body.setStyleSheet("color: #F8FAFC; font-size: 9.5pt;")
+        lay.addWidget(self.lbl_body)
+
+        self.lbl_hint = QLabel("")
+        self.lbl_hint.setStyleSheet("color: #CBD5E1; font-size: 8.5pt; font-style: italic;")
+        lay.addWidget(self.lbl_hint)
+
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self.hide)
+
+    def show_alert(
+        self,
+        title: str,
+        message: str,
+        *,
+        is_critical: bool = False,
+        timeout_ms: int = 12000,
+    ) -> None:
+        if os.environ.get("SAV_DISABLE_WIN_NOTIFICATIONS", "").strip() == "1":
+            return
+        if os.environ.get("QT_QPA_PLATFORM", "").strip().lower() == "offscreen":
+            return
+        lang = get_langue()
+        rtl = is_rtl(lang)
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if rtl else Qt.LayoutDirection.LeftToRight)
+        bg = "#991B1B" if is_critical else "#1E293B"
+        border = "#EF4444" if is_critical else "#F59E0B"
+        self.setStyleSheet(
+            f"AlertToastBanner {{ background-color: {bg}; border: 2px solid {border}; border-radius: 8px; }}"
+        )
+        self.lbl_title.setText(title)
+        self.lbl_body.setText(message)
+        self.lbl_hint.setText(_tx_ui("Cliquez pour ouvrir les alertes SAV"))
+        self.adjustSize()
+
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            geo = screen.availableGeometry()
+            margin = 18
+            x = geo.left() + margin if rtl else geo.right() - self.width() - margin
+            y = geo.bottom() - self.height() - margin
+            self.move(max(geo.left(), x), max(geo.top(), y))
+
+        self.show()
+        self.raise_()
+        self._hide_timer.start(max(4000, timeout_ms))
+
+    def mousePressEvent(self, event: Any) -> None:
+        self.hide()
+        if callable(self._on_click):
+            self._on_click()
+        super().mousePressEvent(event)
 
 
 @dataclass(frozen=True)
@@ -218,17 +320,33 @@ def generer_pdf_dossier_rapide(
         generer_fiche_visite_pdf(rec, pdf_path, nom_technicien=nom_tech, constats_reference=constats)
         return pdf_path, f"Fiche de Visite — {rec.numero_dossier}"
 
-    if kind == "PC":
-        doc = _find_or_create_doc(db, rec, TypeDocument.FICHE_PRISE_EN_CHARGE, utilisateur)
-        pdf_path = output_dir / f"{doc.numero_document}.pdf"
-        generer_fiche_prise_en_charge_pdf(rec, doc, pdf_path)
-        return pdf_path, f"Prise en Charge {doc.numero_document}"
+    if kind == "BL":
+        has_bl = any(d.type_document == TypeDocument.BL_REPARATION for d in (rec.documents or []))
+        if not has_bl and rec.statut_global not in STATUTS_EMISSION_DOCUMENT[TypeDocument.BL_REPARATION]:
+            kind = "BR"
+
+    if kind == "BR":
+        has_br = any(d.type_document == TypeDocument.BON_RETOUR for d in (rec.documents or []))
+        if not has_br and rec.statut_global not in STATUTS_EMISSION_DOCUMENT[TypeDocument.BON_RETOUR]:
+            if any(d.type_document == TypeDocument.BON_ENLEVEMENT for d in (rec.documents or [])):
+                kind = "BE"
+            elif (
+                any(d.type_document == TypeDocument.FICHE_PRISE_EN_CHARGE for d in (rec.documents or []))
+                or rec.statut_global in STATUTS_EMISSION_DOCUMENT[TypeDocument.FICHE_PRISE_EN_CHARGE]
+            ):
+                kind = "PC"
 
     if kind == "BE":
         doc = _find_or_create_doc(db, rec, TypeDocument.BON_ENLEVEMENT, utilisateur)
         pdf_path = output_dir / f"{doc.numero_document}.pdf"
         generer_bon_enlevement_pdf(rec, doc, pdf_path)
         return pdf_path, f"Bon d'Enlèvement {doc.numero_document}"
+
+    if kind == "PC":
+        doc = _find_or_create_doc(db, rec, TypeDocument.FICHE_PRISE_EN_CHARGE, utilisateur)
+        pdf_path = output_dir / f"{doc.numero_document}.pdf"
+        generer_fiche_prise_en_charge_pdf(rec, doc, pdf_path)
+        return pdf_path, f"Prise en Charge {doc.numero_document}"
 
     if kind == "BL":
         doc = _find_or_create_doc(db, rec, TypeDocument.BL_REPARATION, utilisateur)
@@ -368,17 +486,23 @@ class TrayAlertPopupDialog(QDialog):
         db_factory: Any,
         on_open_main_app: Any,
         parent: Optional[QWidget] = None,
+        *,
+        initial_user: Optional[SAVUtilisateur] = None,
+        on_changed: Optional[Any] = None,
+        embedded_in_desktop: bool = False,
     ) -> None:
         super().__init__(parent)
         self._db_factory = db_factory
         self._on_open_main_app = on_open_main_app
+        self._on_changed = on_changed
+        self._embedded_in_desktop = embedded_in_desktop
         self._db: Optional[SAVDatabase] = None
-        self._user: Optional[SAVUtilisateur] = None
+        self._user: Optional[SAVUtilisateur] = initial_user
         self._alertes: List[Dict[str, Any]] = []
 
-        self.setWindowTitle("🔔 Alertes SAV — Actions Rapides")
-        self.resize(1040, 540)
+        self.resize(1140, 560)
         self._build_ui()
+        self.retranslate_ui()
 
     def _get_db(self) -> SAVDatabase:
         if self._db is None:
@@ -392,25 +516,25 @@ class TrayAlertPopupDialog(QDialog):
         top = QHBoxLayout()
         self.lbl_user = QLabel("👤 Non connecté (connexion demandée à la 1re action)")
         self.lbl_user.setStyleSheet("font-weight: 600; color: #1E3A5F;")
-        btn_login = QPushButton("👤 Connexion")
-        btn_login.setProperty("secondary", True)
-        btn_login.clicked.connect(self._prompt_login)
+        self.btn_login = QPushButton("👤 Connexion")
+        self.btn_login.setProperty("secondary", True)
+        self.btn_login.clicked.connect(self._prompt_login)
 
         self.chk_print_after = QCheckBox("🖨 Imprimer / aperçu PDF après action")
         self.chk_print_after.setChecked(True)
 
-        btn_refresh = QPushButton("🔄 Actualiser")
-        btn_refresh.setProperty("secondary", True)
-        btn_refresh.clicked.connect(self.refresh_alertes)
+        self.btn_refresh = QPushButton("🔄 Actualiser")
+        self.btn_refresh.setProperty("secondary", True)
+        self.btn_refresh.clicked.connect(self.refresh_alertes)
 
-        btn_open_app = QPushButton("📂 Ouvrir Module SAV")
-        btn_open_app.clicked.connect(self._on_open_main_app)
+        self.btn_open_app = QPushButton("Fermer" if self._embedded_in_desktop else "📂 Ouvrir Module SAV")
+        self.btn_open_app.clicked.connect(self.close if self._embedded_in_desktop else self._on_open_main_app)
 
         top.addWidget(self.lbl_user, 1)
-        top.addWidget(btn_login)
+        top.addWidget(self.btn_login)
         top.addWidget(self.chk_print_after)
-        top.addWidget(btn_refresh)
-        top.addWidget(btn_open_app)
+        top.addWidget(self.btn_refresh)
+        top.addWidget(self.btn_open_app)
         root.addLayout(top)
 
         self.lbl_summary = QLabel("Chargement des alertes...")
@@ -440,16 +564,46 @@ class TrayAlertPopupDialog(QDialog):
         root.addWidget(self.lbl_feedback)
 
     def closeEvent(self, event: Any) -> None:
-        """Masque la fenêtre au lieu de quitter l'agent Tray."""
+        """Masque la fenêtre si agent Tray autonome, ou ferme normalement si embarquée dans Desktop."""
+        if self._embedded_in_desktop:
+            super().closeEvent(event)
+            return
         event.ignore()
         self.hide()
 
+    def _sync_active_desktop_user(self) -> None:
+        if self._user is not None or self._embedded_in_desktop:
+            return
+        active_login = read_active_desktop_session()
+        if not active_login:
+            return
+        try:
+            db = self._get_db()
+            u = db.get_utilisateur(login=active_login)
+            if u is not None and u.actif:
+                self._user = u
+        except Exception:
+            pass
+
+    def retranslate_ui(self) -> None:
+        lang = get_langue()
+        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl(lang) else Qt.LayoutDirection.LeftToRight)
+        self.setWindowTitle(_tx_ui("🔔 Alertes SAV — Actions Rapides"))
+        self.btn_login.setText(_tx_ui("👤 Connexion"))
+        self.chk_print_after.setText(_tx_ui("🖨 Imprimer / aperçu PDF après action"))
+        self.btn_refresh.setText(_tx_ui("🔄 Actualiser"))
+        self.btn_open_app.setText(_tx_ui("Fermer" if self._embedded_in_desktop else "📂 Ouvrir Module SAV"))
+        self.tbl.setHorizontalHeaderLabels(
+            [_tx_ui("Gravité"), _tx_ui("N° Dossier"), _tx_ui("Client / Tél"), _tx_ui("Statut"), _tx_ui("Alerte"), _tx_ui("Actions rapides")]
+        )
+        self._update_user_label()
+
     def _update_user_label(self) -> None:
         if self._user is not None:
-            self.lbl_user.setText(f"👤 Connecté : {self._user.nom_complet} ({self._user.role.value})")
+            self.lbl_user.setText(_tx_ui(f"👤 Connecté : {self._user.nom_complet} ({self._user.role.value})"))
             self.lbl_user.setStyleSheet("font-weight: 600; color: #15803D;")
         else:
-            self.lbl_user.setText("👤 Non connecté (connexion demandée à la 1re action)")
+            self.lbl_user.setText(_tx_ui("👤 Non connecté (connexion demandée à la 1re action)"))
             self.lbl_user.setStyleSheet("font-weight: 600; color: #1E3A5F;")
 
     def _prompt_login(self) -> Optional[SAVUtilisateur]:
@@ -472,19 +626,22 @@ class TrayAlertPopupDialog(QDialog):
 
     def set_alertes(self, alertes: List[Dict[str, Any]]) -> None:
         self._alertes = list(alertes)
+        self._sync_active_desktop_user()
+        self.retranslate_ui()
+        lang = get_langue()
         critiques = sum(1 for a in self._alertes if str(a.get("gravite", "")).upper() == "CRITIQUE")
         if not self._alertes:
-            self.lbl_summary.setText("✅ Aucune alerte active sur le serveur SAV.")
+            self.lbl_summary.setText(_tx_ui("✅ Aucune alerte active sur le serveur SAV."))
         else:
             self.lbl_summary.setText(
-                f"🔔 {len(self._alertes)} alerte(s) active(s) — dont {critiques} critique(s)."
+                _tx_ui(f"🔔 {len(self._alertes)} alerte(s) active(s) — dont {critiques} critique(s).")
             )
 
         self.tbl.setRowCount(0)
         for row_idx, al in enumerate(self._alertes):
             self.tbl.insertRow(row_idx)
             grav = str(al.get("gravite") or "ATTENTION").upper()
-            it_g = QTableWidgetItem("🔴 CRITIQUE" if grav == "CRITIQUE" else "🟠 ATTENTION")
+            it_g = QTableWidgetItem(_tx_ui("🔴 CRITIQUE" if grav == "CRITIQUE" else "🟠 ATTENTION"))
             it_g.setForeground(QColor("#DC2626" if grav == "CRITIQUE" else "#D97706"))
             self.tbl.setItem(row_idx, 0, it_g)
 
@@ -494,8 +651,14 @@ class TrayAlertPopupDialog(QDialog):
             self.tbl.setItem(row_idx, 2, QTableWidgetItem(f"{cli}\n{tel}" if tel else cli))
 
             st_val = str(al.get("statut_global") or "")
-            self.tbl.setItem(row_idx, 3, QTableWidgetItem(tr_statut(st_val)))
-            msg = str(al.get("message") or tr_type_alerte(str(al.get("type_alerte") or "")))
+            self.tbl.setItem(row_idx, 3, QTableWidgetItem(tr_statut(st_val, lang)))
+            raw_msg = str(al.get("message") or "").strip()
+            if lang == "ar" and raw_msg:
+                msg = translate_ui_text_ar(raw_msg)
+                if msg == raw_msg:
+                    msg = tr_type_alerte(str(al.get("type_alerte") or ""), "ar")
+            else:
+                msg = raw_msg or tr_type_alerte(str(al.get("type_alerte") or ""), lang)
             self.tbl.setItem(row_idx, 4, QTableWidgetItem(msg))
 
             # Widget Actions rapides : [Action principale] [⚙️] [🖨]
@@ -507,8 +670,9 @@ class TrayAlertPopupDialog(QDialog):
             id_rec = int(al["id_reclamation"])
             spec = get_quick_action_spec(st_val)
 
-            btn_main = QPushButton(spec.label)
+            btn_main = QPushButton(_tx_ui(spec.label))
             btn_main.setProperty("compact", True)
+            btn_main.setMinimumWidth(max(160, btn_main.sizeHint().width() + 18))
             btn_main.clicked.connect(lambda _=False, rid=id_rec, sp=spec: self._run_quick_action(rid, sp))
             hl.addWidget(btn_main)
 
@@ -516,7 +680,7 @@ class TrayAlertPopupDialog(QDialog):
             btn_wiz.setProperty("secondary", True)
             btn_wiz.setProperty("compact", True)
             btn_wiz.setFixedWidth(32)
-            btn_wiz.setToolTip("Ouvrir le workflow complet de transition & documents")
+            btn_wiz.setToolTip(_tx_ui("Ouvrir le workflow complet de transition & documents"))
             btn_wiz.clicked.connect(lambda _=False, rid=id_rec: self._open_wizard(rid))
             hl.addWidget(btn_wiz)
 
@@ -524,12 +688,19 @@ class TrayAlertPopupDialog(QDialog):
             btn_pdf.setProperty("secondary", True)
             btn_pdf.setProperty("compact", True)
             btn_pdf.setFixedWidth(32)
-            btn_pdf.setToolTip("Aperçu & impression PDF immédiate du document")
+            btn_pdf.setToolTip(_tx_ui("Aperçu & impression PDF immédiate du document"))
             btn_pdf.clicked.connect(lambda _=False, rid=id_rec, dk=spec.doc_kind: self._print_dossier(rid, dk))
             hl.addWidget(btn_pdf)
 
+            w_act.setMinimumWidth(btn_main.minimumWidth() + 84)
             self.tbl.setCellWidget(row_idx, 5, w_act)
             self.tbl.setRowHeight(row_idx, 44)
+
+        self.tbl.resizeColumnsToContents()
+        if self.tbl.columnWidth(1) < 125:
+            self.tbl.setColumnWidth(1, 125)
+        if self.tbl.columnWidth(5) < 255:
+            self.tbl.setColumnWidth(5, 255)
 
     def refresh_alertes(self) -> None:
         try:
@@ -562,6 +733,8 @@ class TrayAlertPopupDialog(QDialog):
                 self.lbl_feedback.setText(f"✅ {res['message']}")
                 if res.get("pdf_path"):
                     self._open_pdf_preview(res["pdf_path"], str(res.get("pdf_title") or "Document SAV"))
+                if callable(self._on_changed):
+                    self._on_changed()
                 self.refresh_alertes()
                 return
 
@@ -604,7 +777,8 @@ class TrayAlertPopupDialog(QDialog):
             if rec is None:
                 return
             wiz = WizardTransitionStatut(db, rec, user.login, user.role, parent=self, user=user)
-            wiz.exec()
+            if wiz.exec() == QDialog.DialogCode.Accepted and callable(self._on_changed):
+                self._on_changed()
             self.refresh_alertes()
         except Exception as exc:
             QMessageBox.critical(self, "Erreur workflow", str(exc))
@@ -626,8 +800,45 @@ class TrayAlertPopupDialog(QDialog):
             QMessageBox.critical(self, "Erreur impression PDF", str(exc))
 
 
+def _activate_existing_desktop_window() -> bool:
+    """Met au premier plan la fenêtre Desktop si elle est déjà ouverte."""
+    if os.name != "nt" or read_active_desktop_session() is None:
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        found_hwnd_box: List[int] = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def _enum_cb(hwnd: int, _lparam: int) -> bool:
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            buf = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, buf, 256)
+            t = buf.value or ""
+            if ("Module SAV" in t or "وحدة خدمة ما بعد البيع" in t) and "Alertes" not in t and "تنبيهات" not in t:
+                found_hwnd_box.append(hwnd)
+                return False
+            return True
+
+        user32.EnumWindows(_enum_cb, 0)
+        if found_hwnd_box:
+            found_hwnd = found_hwnd_box[0]
+            SW_RESTORE = 9
+            if user32.IsIconic(found_hwnd):
+                user32.ShowWindow(found_hwnd, SW_RESTORE)
+            user32.SetForegroundWindow(found_hwnd)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _launch_main_sav_desktop() -> None:
-    """Lance l'application principale SAV_Desktop.exe (ou sav_main.py) dans le dossier de travail courant."""
+    """Active la fenêtre Desktop existante ou lance SAV_Desktop.exe dans le dossier de travail courant."""
+    if _activate_existing_desktop_window():
+        return
     wd = Path.cwd().resolve()
     vpk_exe = resolve_velopack_desktop_exe()
     if vpk_exe is not None:
@@ -684,24 +895,48 @@ def run_tray_alert_agent(poll_interval_sec: Optional[int] = None) -> int:
             return db
 
         install_auto_translator(app)
+        try:
+            init_db = _db_factory()
+            app.setLayoutDirection(
+                Qt.LayoutDirection.RightToLeft if is_rtl(get_langue()) else Qt.LayoutDirection.LeftToRight
+            )
+        except Exception:
+            init_db = None
 
         popup = TrayAlertPopupDialog(_db_factory, _launch_main_sav_desktop)
-
-        tray = QSystemTrayIcon(icon, app)
-        tray.setToolTip("Module SAV — Agent d'alertes actif")
-
-        menu = QMenu()
-        act_show = QAction("🔔 Afficher les alertes", menu)
-        act_refresh = QAction("🔄 Actualiser maintenant", menu)
-        act_open_app = QAction("📂 Ouvrir Module SAV", menu)
-        act_login = QAction("👤 Connexion / Changer d'utilisateur", menu)
-        act_quit = QAction("❌ Quitter l'agent d'alertes", menu)
 
         def _show_popup() -> None:
             popup.refresh_alertes()
             popup.show()
             popup.raise_()
             popup.activateWindow()
+
+        toast_banner = AlertToastBanner(on_click=_show_popup)
+
+        tray = QSystemTrayIcon(icon, app)
+        tray.setToolTip(_tx_ui("Module SAV — Agent d'alertes actif"))
+
+        menu = QMenu()
+        act_show = QAction(_tx_ui("🔔 Afficher les alertes"), menu)
+        act_refresh = QAction(_tx_ui("🔄 Actualiser maintenant"), menu)
+        act_open_app = QAction(_tx_ui("📂 Ouvrir Module SAV"), menu)
+        act_login = QAction(_tx_ui("👤 Connexion / Changer d'utilisateur"), menu)
+        act_quit = QAction(_tx_ui("❌ Quitter l'agent d'alertes"), menu)
+
+        def _retranslate_tray_chrome(nb_alertes: int, nb_critiques: int) -> None:
+            lang_cur = get_langue()
+            app.setLayoutDirection(Qt.LayoutDirection.RightToLeft if is_rtl(lang_cur) else Qt.LayoutDirection.LeftToRight)
+            menu.setLayoutDirection(app.layoutDirection())
+            act_refresh.setText(_tx_ui("🔄 Actualiser maintenant"))
+            act_open_app.setText(_tx_ui("📂 Ouvrir Module SAV"))
+            act_login.setText(_tx_ui("👤 Connexion / Changer d'utilisateur"))
+            act_quit.setText(_tx_ui("❌ Quitter l'agent d'alertes"))
+            if nb_alertes > 0:
+                act_show.setText(_tx_ui(f"🔔 Afficher les alertes ({nb_alertes})"))
+                tray.setToolTip(_tx_ui(f"Module SAV — {nb_alertes} alerte(s) ({nb_critiques} critique(s))"))
+            else:
+                act_show.setText(_tx_ui("🔔 Afficher les alertes (0)"))
+                tray.setToolTip(_tx_ui("Module SAV — Aucune alerte active"))
 
         act_show.triggered.connect(_show_popup)
         act_refresh.triggered.connect(popup.refresh_alertes)
@@ -729,12 +964,15 @@ def run_tray_alert_agent(poll_interval_sec: Optional[int] = None) -> int:
         tray.messageClicked.connect(_show_popup)
         tray.show()
 
-        notifier_box: Dict[str, Any] = {"notifier": None}
-
         def _tray_notify(title: str, message: str, *, is_critical: bool = False, timeout_ms: int = 8000) -> bool:
             ic = QSystemTrayIcon.MessageIcon.Critical if is_critical else QSystemTrayIcon.MessageIcon.Warning
-            tray.showMessage(title, message + "\n(Cliquez pour agir directement)", ic, timeout_ms)
+            tray.showMessage(title, message, ic, timeout_ms)
+            toast_banner.show_alert(title, message, is_critical=is_critical, timeout_ms=max(10000, timeout_ms))
             return True
+
+        notifier_box: Dict[str, Any] = {"notifier": None, "last_alertes": []}
+        if init_db is not None:
+            notifier_box["notifier"] = ServerAlertNotifier(init_db, notify_fn=_tray_notify, cooldown_minutes=60)
 
         def _poll_tick() -> None:
             try:
@@ -742,14 +980,10 @@ def run_tray_alert_agent(poll_interval_sec: Optional[int] = None) -> int:
                     db = _db_factory()
                     notifier_box["notifier"] = ServerAlertNotifier(db, notify_fn=_tray_notify, cooldown_minutes=60)
                 notif: ServerAlertNotifier = notifier_box["notifier"]
+                set_langue(notif.sav_db.get_langue_interface())
                 alertes = notif.sav_db.detecter_alertes()
                 critiques = sum(1 for a in alertes if str(a.get("gravite", "")).upper() == "CRITIQUE")
-                if alertes:
-                    act_show.setText(f"🔔 Afficher les alertes ({len(alertes)})")
-                    tray.setToolTip(f"Module SAV — {len(alertes)} alerte(s) ({critiques} critique(s))")
-                else:
-                    act_show.setText("🔔 Afficher les alertes (0)")
-                    tray.setToolTip("Module SAV — Aucune alerte active")
+                _retranslate_tray_chrome(len(alertes), critiques)
                 if popup.isVisible():
                     popup.set_alertes(alertes)
                 notif.check_once()

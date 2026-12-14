@@ -147,11 +147,27 @@
     },
   };
 
+  const STT_OPTIONS = {
+    ar: {
+      ar: "🇹🇳 تونسي / عربي (عربي / تونسي)",
+      fr: "🇫🇷 فرنسية",
+      auto: "🌐 تلقائي (فرنسية / تونسي)",
+    },
+    fr: {
+      ar: "🇹🇳 Tunisien / Arabe (عربي / تونسي)",
+      fr: "🇫🇷 Français",
+      auto: "🌐 Auto (FR / TN)",
+    },
+  };
+
   const CONSTATS_AR = {
     "Réglage effectué sur place": "تم التعديل في عين المكان",
     "Retour atelier indispensable": "الإرجاع إلى الورشة ضروري",
     "Pièce de rechange à commander": "قطعة غيار مطلوبة للطلب",
     "Dommage client / hors garantie": "ضرر من الحريف / خارج الضمان",
+    "Mécanisme bloqué / défectueux": "ميكانيزم معطّل / متوقف",
+    "Tissu ou couture endommagé": "قماش أو خياطة متضررة",
+    "Structure / bois fissuré": "هيكل / خشب متشقق",
   };
 
   const STATUTS_AR = {
@@ -176,6 +192,19 @@
     ANNULE: "ملغى",
   };
 
+  const GARANTIES = {
+    ar: {
+      SOUS_GARANTIE: "تحت الضمان",
+      HORS_GARANTIE: "خارج الضمان",
+      EXTERNE_PAYANT: "خارجي بمقابل",
+    },
+    fr: {
+      SOUS_GARANTIE: "Sous garantie",
+      HORS_GARANTIE: "Hors garantie",
+      EXTERNE_PAYANT: "Externe payant",
+    },
+  };
+
   const MESSAGES = {
     ar: {
       rec_start: "🎙 جارٍ التسجيل... تكلّم ثم اضغط على إيقاف.",
@@ -186,6 +215,57 @@
       photo_offline: "وضع عدم الاتصال: تم حفظ الصورة في قائمة الانتظار.",
       opt_chauffeur: "السائق (اختياري)",
       opt_camion: "الشاحنة (اختياري)",
+      btn_call: "📞 اتصال",
+      btn_whatsapp: "💬 واتساب",
+      btn_gps: "🗺 الخريطة",
+      btn_view_detail: "👁 عرض التفاصيل",
+      btn_open_visite: "فتح الزيارة",
+      btn_confirm_enlev: "تأكيد الرفع",
+      btn_confirm_liv: "تسليم وتوقيع",
+      btn_client_absent: "الحريف غائب",
+      empty_missions: "لا توجد مهام في هذا القسم حالياً.",
+      empty_historique: "لا توجد عمليات سابقة مسجلة حالياً.",
+      loading_historique: "جارٍ تحميل العمليات السابقة...",
+      badge_paye: "خالص",
+      badge_garantie: "ضمان",
+      badge_reste: "المتبقي",
+      badge_payant: "بمقابل",
+      badge_sous_garantie: "تحت الضمان",
+      badge_visite: "🏠 زيارة",
+      badge_enlevement: "🚚 رفع BE-",
+      badge_livraison: "📦 تسليم BL-",
+      net_unavailable: "الشبكة غير متوفرة.",
+      session_expired: "انتهت الجلسة، يرجى إعادة تسجيل الدخول.",
+      saving_msg: "جارٍ الحفظ...",
+      sending_doc: "جارٍ إصدار الوثيقة...",
+      refused_prefix: "مرفوض : ",
+      err_prefix: "خطأ : ",
+      tel_label: "الهاتف",
+      rdv_prevu: "الموعد المبرمج",
+      passage_reel: "المرور الفعلي المسجل",
+      enlev_prevu: "الرفع المبرمج",
+      liv_prevue: "التسليم المبرمج",
+      no_atelier_actions: "لا توجد إجراءات ورشة مباشرة متاحة من الحالة",
+      qr_looking_up: "جارٍ البحث عن الملف",
+      qr_aim: "وجّه الكاميرا نحو رمز QR لملف SAV...",
+      qr_unsupported: "المسح المباشر بالكاميرا غير مدعوم في هذا المتصفح: استخدم الإدخال اليدوي أدناه.",
+      qr_cam_err: "تعذر الوصول إلى الكاميرا",
+      offline_pending_count: "إجراء(ات) في انتظار المزامنة",
+      offline_no_queue: "وضع عدم الاتصال · قراءة الذاكرة المحلية والحفظ التلقائي",
+      offline_syncing: "جارٍ المزامنة",
+      queued_cr: "🟡 وضع عدم الاتصال: تم حفظ التقرير في قائمة الانتظار (مزامنة تلقائية عند عودة الشبكة).",
+      queued_doc: "🟡 وضع عدم الاتصال: تم حفظ إصدار الوثيقة في قائمة الانتظار.",
+      queued_enlev: "🟡 وضع عدم الاتصال: تم حفظ تأكيد الرفع في قائمة الانتظار.",
+      queued_liv: "🟡 وضع عدم الاتصال: تم حفظ تأكيد التسليم في قائمة الانتظار.",
+      queued_atelier: "🟡 وضع عدم الاتصال: تم حفظ تسجيل الورشة في قائمة الانتظار.",
+      closed_bl: "تم إغلاق الملف وإصدار وصل التسليم",
+      updated_status: "تم تحديث الملف إلى الحالة",
+      enlev_ok: "تم تأكيد الرفع",
+      liv_ok: "تم تأكيد التسليم وإغلاق الملف",
+      download_pdf: "📥 تحميل / مشاركة PDF",
+      pdf_err: "خطأ في تحميل PDF",
+      constat_required: "إجباري: اختر نتيجة واحدة على الأقل (تعديل في عين المكان، قطعة للطلب، ضرر حريف / خارج الضمان أو إرجاع للورشة).",
+      wa_greeting: "مرحباً، مصلحة ما بعد البيع Meubles Cinq Etoiles — الملف",
     },
     fr: {
       rec_start: "🎙 Enregistrement en cours... parlez puis cliquez sur Arrêter.",
@@ -196,6 +276,57 @@
       photo_offline: "Hors-ligne : photo enregistrée en file d'attente.",
       opt_chauffeur: "Chauffeur (optionnel)",
       opt_camion: "Camion (optionnel)",
+      btn_call: "📞 Appeler",
+      btn_whatsapp: "💬 WhatsApp",
+      btn_gps: "🗺 GPS",
+      btn_view_detail: "👁 Voir le détail",
+      btn_open_visite: "Ouvrir la visite",
+      btn_confirm_enlev: "Confirmer enlèvement",
+      btn_confirm_liv: "Livrer & Faire signer",
+      btn_client_absent: "Client absent",
+      empty_missions: "Aucune mission dans cette catégorie pour le moment.",
+      empty_historique: "Aucune ancienne opération enregistrée pour le moment.",
+      loading_historique: "Chargement des anciennes opérations...",
+      badge_paye: "Soldé",
+      badge_garantie: "Garantie",
+      badge_reste: "Reste",
+      badge_payant: "PAYANT",
+      badge_sous_garantie: "SOUS GARANTIE",
+      badge_visite: "🏠 VISITE",
+      badge_enlevement: "🚚 ENLÈVEMENT BE-",
+      badge_livraison: "📦 LIVRAISON BL-",
+      net_unavailable: "Réseau indisponible.",
+      session_expired: "Session expirée, veuillez vous reconnecter.",
+      saving_msg: "Enregistrement en cours...",
+      sending_doc: "Émission du document en cours...",
+      refused_prefix: "Refusé : ",
+      err_prefix: "Erreur : ",
+      tel_label: "Tél",
+      rdv_prevu: "RDV prévu",
+      passage_reel: "Passage réel enregistré",
+      enlev_prevu: "Enlèvement prévu",
+      liv_prevue: "Livraison prévue",
+      no_atelier_actions: "Aucune action atelier directe disponible depuis",
+      qr_looking_up: "Recherche du dossier",
+      qr_aim: "Visez le QR code de l'étiquette SAV...",
+      qr_unsupported: "Scan caméra natif non supporté sur ce navigateur : utilisez la saisie manuelle / douchette ci-dessous.",
+      qr_cam_err: "Caméra inaccessible",
+      offline_pending_count: "action(s) en attente de synchro",
+      offline_no_queue: "Hors-ligne · Consultation cache local & mise en file auto",
+      offline_syncing: "Synchronisation en cours",
+      queued_cr: "🟡 Hors-ligne : compte-rendu mis en file d'attente (synchro auto au retour du réseau).",
+      queued_doc: "🟡 Hors-ligne : émission mise en file d'attente.",
+      queued_enlev: "🟡 Hors-ligne : enlèvement signé mis en file d'attente.",
+      queued_liv: "🟡 Hors-ligne : livraison signée mise en file d'attente.",
+      queued_atelier: "🟡 Hors-ligne : pointage mis en file d'attente.",
+      closed_bl: "Dossier clôturé — Bon de Livraison généré",
+      updated_status: "Dossier mis à jour",
+      enlev_ok: "Enlèvement confirmé",
+      liv_ok: "Livraison confirmée & clôturée",
+      download_pdf: "📥 Télécharger / Partager PDF",
+      pdf_err: "Erreur téléchargement PDF",
+      constat_required: "Obligatoire : sélectionnez au moins une issue (Réglage sur place, Pièce à commander, Dommage client / hors garantie ou Retour atelier).",
+      wa_greeting: "Bonjour, service SAV Meubles Cinq Etoiles — dossier",
     },
   };
 
@@ -218,6 +349,17 @@
     return getLang() === "ar" && STATUTS_AR[c] ? STATUTS_AR[c] : code;
   }
 
+  function tConstat(libelle) {
+    const s = String(libelle || "");
+    return getLang() === "ar" && CONSTATS_AR[s] ? CONSTATS_AR[s] : s;
+  }
+
+  function tGarantie(code) {
+    const c = String(code || "").trim().toUpperCase();
+    const l = getLang();
+    return (GARANTIES[l] && GARANTIES[l][c]) || code;
+  }
+
   function applyLang(lang) {
     const l = lang === "ar" ? "ar" : "fr";
     try {
@@ -237,7 +379,6 @@
       if (el) el.setAttribute("placeholder", ph[sel]);
     });
 
-    // Options par défaut des sélecteurs Chauffeur / Camion
     ["#sel-chauffeur", "#sel-mission-chauffeur"].forEach((sel) => {
       const opt = document.querySelector(`${sel} option[value=""]`);
       if (opt) opt.textContent = MESSAGES[l].opt_chauffeur;
@@ -247,40 +388,73 @@
       if (opt) opt.textContent = MESSAGES[l].opt_camion;
     });
 
-    // Synchroniser la langue STT par défaut si non modifiée manuellement
     const sttSel = document.getElementById("sel-stt-lang");
-    if (sttSel && !sttSel.dataset.userPicked) {
-      sttSel.value = l === "ar" ? "ar" : "auto";
+    if (sttSel) {
+      const labels = STT_OPTIONS[l] || STT_OPTIONS.fr;
+      Array.from(sttSel.options).forEach((opt) => {
+        if (labels[opt.value]) opt.textContent = labels[opt.value];
+      });
+      if (!sttSel.dataset.userPicked) {
+        sttSel.value = l === "ar" ? "ar" : "auto";
+      }
     }
 
     document.querySelectorAll(".btn-lang-toggle").forEach((btn) => {
       btn.textContent = l === "ar" ? "FR" : "عربي";
     });
 
-    // Traduction dynamique des puces constats rapides si rendues
     document.querySelectorAll("#constats-chips .chip").forEach((chip) => {
-      const orig = chip.dataset.origLabel || chip.textContent.trim();
+      const orig = chip.dataset.origLabel || chip.textContent.replace(/^✓\s*/, "").trim();
       chip.dataset.origLabel = orig;
-      chip.textContent = l === "ar" && CONSTATS_AR[orig] ? CONSTATS_AR[orig] : orig;
+      const isActive = chip.classList.contains("active");
+      const translated = l === "ar" && CONSTATS_AR[orig] ? CONSTATS_AR[orig] : orig;
+      chip.textContent = isActive ? `✓ ${translated}` : translated;
     });
+
+    if (typeof window.onSavLangChanged === "function") {
+      window.onSavLangChanged(l);
+    }
   }
 
   function toggleLang() {
     applyLang(getLang() === "ar" ? "fr" : "ar");
   }
 
-  window.SAV_I18N = { getLang, applyLang, toggleLang, t, tStatut, CONSTATS_AR, STATUTS_AR };
+  window.SAV_I18N = {
+    getLang,
+    applyLang,
+    toggleLang,
+    t,
+    tStatut,
+    tConstat,
+    tGarantie,
+    CONSTATS_AR,
+    STATUTS_AR,
+    GARANTIES,
+  };
 
-  document.addEventListener("DOMContentLoaded", () => {
-    document.querySelectorAll(".btn-lang-toggle").forEach((btn) => {
-      btn.addEventListener("click", toggleLang);
-    });
+  document.addEventListener("click", function (e) {
+    const btn = e.target && e.target.closest ? e.target.closest(".btn-lang-toggle") : null;
+    if (btn) {
+      e.preventDefault();
+      toggleLang();
+    }
+  });
+
+  function initLang() {
     const sttSel = document.getElementById("sel-stt-lang");
-    if (sttSel) {
+    if (sttSel && !sttSel.dataset.langBound) {
+      sttSel.dataset.langBound = "1";
       sttSel.addEventListener("change", () => {
         sttSel.dataset.userPicked = "1";
       });
     }
     applyLang(getLang());
-  });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initLang);
+  } else {
+    initLang();
+  }
 })();

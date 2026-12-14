@@ -25,17 +25,33 @@ logger = logging.getLogger("sav.notifications")
 
 # Script PowerShell sans interpolation directe : titre et message transitent via variables d'environnement.
 _PS_NOTIFY_SCRIPT = (
-    "Add-Type -AssemblyName System.Windows.Forms; "
-    "Add-Type -AssemblyName System.Drawing; "
-    "$n = New-Object System.Windows.Forms.NotifyIcon; "
-    "$n.Icon = [System.Drawing.SystemIcons]::Information; "
-    "$n.BalloonTipIcon = if ($env:SAV_NOTIF_CRITICAL -eq '1') { 'Error' } else { 'Warning' }; "
-    "$n.BalloonTipTitle = $env:SAV_NOTIF_TITLE; "
-    "$n.BalloonTipText = $env:SAV_NOTIF_MSG; "
-    "$n.Visible = $true; "
-    "$n.ShowBalloonTip([int]$env:SAV_NOTIF_TIMEOUT); "
-    "Start-Sleep -Milliseconds 1500; "
-    "$n.Dispose();"
+    "$handled = $false; "
+    "try { "
+    "  [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; "
+    "  [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; "
+    "  $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'; "
+    "  $escTitle = [System.Security.SecurityElement]::Escape($env:SAV_NOTIF_TITLE); "
+    "  $escMsg = [System.Security.SecurityElement]::Escape($env:SAV_NOTIF_MSG); "
+    "  $xml = New-Object Windows.Data.Xml.Dom.XmlDocument; "
+    "  $xml.LoadXml(\"<toast><visual><binding template='ToastGeneric'><text>$escTitle</text><text>$escMsg</text></binding></visual></toast>\"); "
+    "  $toast = [Windows.UI.Notifications.ToastNotification]::new($xml); "
+    "  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast); "
+    "  $handled = $true; "
+    "} catch { $handled = $false } "
+    "if (-not $handled) { "
+    "  Add-Type -AssemblyName System.Windows.Forms; "
+    "  Add-Type -AssemblyName System.Drawing; "
+    "  $n = New-Object System.Windows.Forms.NotifyIcon; "
+    "  $n.Icon = [System.Drawing.SystemIcons]::Information; "
+    "  $n.BalloonTipIcon = if ($env:SAV_NOTIF_CRITICAL -eq '1') { 'Error' } else { 'Warning' }; "
+    "  $n.BalloonTipTitle = $env:SAV_NOTIF_TITLE; "
+    "  $n.BalloonTipText = $env:SAV_NOTIF_MSG; "
+    "  $n.Visible = $true; "
+    "  $t = [int]$env:SAV_NOTIF_TIMEOUT; "
+    "  $n.ShowBalloonTip($t); "
+    "  Start-Sleep -Milliseconds ([Math]::Min([Math]::Max($t, 4000), 12000)); "
+    "  $n.Dispose(); "
+    "}"
 )
 
 
@@ -136,13 +152,23 @@ class ServerAlertNotifier:
         crit_part = f" ({critiques} {tr('notif.critical_word', lang)})" if critiques else ""
         titre = f"{tr('notif.title_prefix', lang)} — {len(a_notifier)} {tr('notif.alert_word', lang)}{crit_part}"
         lignes: List[str] = []
-        for al in a_notifier[:3]:
-            num = str(al.get("numero_dossier") or f"#{al.get('id_reclamation')}")
-            if lang == "ar":
-                msg = tr_type_alerte(str(al.get("type_alerte") or ""), "ar")
-            else:
+        if lang == "ar":
+            from i18n_ui_ar import translate_ui_text_ar
+
+            for al in a_notifier[:3]:
+                num = str(al.get("numero_dossier") or f"#{al.get('id_reclamation')}")
+                type_label = tr_type_alerte(str(al.get("type_alerte") or ""), "ar")
+                raw_msg = str(al.get("message") or "").strip()
+                msg_ar = translate_ui_text_ar(raw_msg) if raw_msg else ""
+                if msg_ar and msg_ar != raw_msg and msg_ar != type_label:
+                    lignes.append(f"• {num} : {type_label} — {msg_ar}")
+                else:
+                    lignes.append(f"• {num} : {type_label}")
+        else:
+            for al in a_notifier[:3]:
+                num = str(al.get("numero_dossier") or f"#{al.get('id_reclamation')}")
                 msg = str(al.get("message") or al.get("type_alerte") or "").strip()
-            lignes.append(f"• {num} : {msg}")
+                lignes.append(f"• {num} : {msg}")
         if len(a_notifier) > 3:
             lignes.append(tr("notif.more", lang, n=len(a_notifier) - 3))
 
@@ -315,6 +341,106 @@ def _release_single_instance_mutex(handle: Optional[int]) -> None:
         ctypes.windll.kernel32.CloseHandle(handle)
     except Exception:
         pass
+
+
+def is_alert_agent_running(name: str = r"Local\MeublesCinqEtoiles_SAV_AlertAgent") -> bool:
+    """Indique si une instance de l'agent d'alertes Windows tourne déjà dans la session courante."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        SYNCHRONIZE = 0x00100000
+        h = ctypes.windll.kernel32.OpenMutexW(SYNCHRONIZE, False, name)
+        if h:
+            ctypes.windll.kernel32.CloseHandle(h)
+            return True
+        return False
+    except Exception:
+        return False
+
+
+def _desktop_session_file() -> Optional[Path]:
+    local_app = os.environ.get("LOCALAPPDATA", "").strip()
+    if not local_app:
+        return None
+    return Path(local_app) / VELOPACK_APP_ID / "active_session.json"
+
+
+def _is_pid_alive(pid: int) -> bool:
+    if pid <= 0 or os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        h = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not h:
+            return False
+        try:
+            code = wintypes.DWORD(0)
+            if not ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return False
+            return int(code.value) == STILL_ACTIVE
+        finally:
+            ctypes.windll.kernel32.CloseHandle(h)
+    except Exception:
+        return False
+
+
+def write_active_desktop_session(login: str) -> None:
+    """Enregistre l'utilisateur Desktop actif (session Windows locale uniquement) pour l'agent Tray."""
+    import json
+
+    sf = _desktop_session_file()
+    if sf is None:
+        return
+    try:
+        sf.parent.mkdir(parents=True, exist_ok=True)
+        sf.write_text(
+            json.dumps({"login": (login or "").strip().lower(), "pid": os.getpid()}),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
+def clear_active_desktop_session() -> None:
+    """Efface le fichier de session Desktop si le PID correspond au processus courant."""
+    import json
+
+    sf = _desktop_session_file()
+    if sf is None or not sf.is_file():
+        return
+    try:
+        data = json.loads(sf.read_text(encoding="utf-8"))
+        if int(data.get("pid") or 0) in (0, os.getpid()):
+            sf.unlink(missing_ok=True)
+    except Exception:
+        try:
+            sf.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+
+def read_active_desktop_session() -> Optional[str]:
+    """Retourne le login Desktop actif s'il appartient à un processus vivant de la session Windows."""
+    import json
+
+    sf = _desktop_session_file()
+    if sf is None or not sf.is_file():
+        return None
+    try:
+        data = json.loads(sf.read_text(encoding="utf-8"))
+        pid = int(data.get("pid") or 0)
+        login = str(data.get("login") or "").strip().lower()
+        if not login or not _is_pid_alive(pid):
+            return None
+        return login
+    except Exception:
+        return None
 
 
 def run_client_alert_agent(

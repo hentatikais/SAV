@@ -420,6 +420,12 @@ def _translate_widget_tree_impl(root: object, lang: Optional[str] = None) -> Non
 
     widgets: list[QWidget] = [root] + list(root.findChildren(QWidget))
     for w in widgets:
+        tt = w.toolTip()
+        if tt:
+            orig_tt = _orig_or_save(w, "_i18n_orig_tooltip", tt)
+            new_tt = _translate_any_ui_str(orig_tt, lg) if lg == "ar" else orig_tt
+            if new_tt != tt:
+                w.setToolTip(new_tt)
         if isinstance(w, QWizardPage):
             orig_t = _orig_or_save(w, "_i18n_orig_title", w.title())
             orig_st = _orig_or_save(w, "_i18n_orig_subtitle", w.subTitle())
@@ -458,6 +464,15 @@ def _translate_widget_tree_impl(root: object, lang: Optional[str] = None) -> Non
                 new_ph = _translate_any_ui_str(orig_ph, lg) if lg == "ar" else orig_ph
                 if new_ph != ph:
                     w.setPlaceholderText(new_ph)
+            if isinstance(w, (QTextEdit, QPlainTextEdit)) and w.isReadOnly():
+                cur_plain = w.toPlainText()
+                if cur_plain and ("\n" in cur_plain) and (
+                    cur_plain.lstrip().startswith("Client : ") or cur_plain.lstrip().startswith("Dossier : ")
+                ):
+                    orig_plain = _orig_or_save(w, "_i18n_orig_plain", cur_plain)
+                    new_plain = _translate_any_ui_str(orig_plain, lg) if lg == "ar" else orig_plain
+                    if new_plain != cur_plain:
+                        w.setPlainText(new_plain)
         elif isinstance(w, QTableWidget):
             cols = w.columnCount()
             if cols > 0:
@@ -471,6 +486,22 @@ def _translate_widget_tree_impl(root: object, lang: Optional[str] = None) -> Non
                 w.setHorizontalHeaderLabels(
                     [_translate_any_ui_str(str(h), lg) if lg == "ar" else str(h) for h in saved_hdrs]
                 )
+            _I18N_ROLE = int(Qt.ItemDataRole.UserRole) + 99
+            for r in range(w.rowCount()):
+                for c in range(w.columnCount()):
+                    it = w.item(r, c)
+                    if it is None:
+                        continue
+                    cur_txt = it.text()
+                    if not cur_txt:
+                        continue
+                    orig_cell = it.data(_I18N_ROLE)
+                    if orig_cell is None:
+                        orig_cell = cur_txt
+                        it.setData(_I18N_ROLE, orig_cell)
+                    new_cell = _translate_any_ui_str(str(orig_cell), lg) if lg == "ar" else str(orig_cell)
+                    if new_cell != cur_txt:
+                        it.setText(new_cell)
         elif isinstance(w, QSpinBox):
             suf = w.suffix()
             if suf:
@@ -494,6 +525,19 @@ def _translate_widget_tree_impl(root: object, lang: Optional[str] = None) -> Non
                         w.setItemText(i, new_it)
                 w.blockSignals(False)
 
+    from PySide6.QtGui import QAction
+
+    for act in root.findChildren(QAction):
+        atxt = act.text()
+        if atxt:
+            orig_at = act.property("_i18n_orig_text")
+            if orig_at is None:
+                orig_at = atxt
+                act.setProperty("_i18n_orig_text", orig_at)
+            new_at = _translate_any_ui_str(str(orig_at), lg) if lg == "ar" else str(orig_at)
+            if new_at != atxt:
+                act.setText(new_at)
+
 
 _AUTO_TRANSLATOR_REF: Optional[object] = None
 _IN_TRANSLATE_TREE: bool = False
@@ -506,16 +550,39 @@ def install_auto_translator(app: object) -> None:
     soit automatiquement traduit selon `get_langue()`.
     """
     global _AUTO_TRANSLATOR_REF
-    from PySide6.QtCore import QEvent, QObject, QTimer
-    from PySide6.QtWidgets import QAbstractButton, QApplication, QDialog, QLabel, QWizard
+    from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+    from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import (
+        QAbstractButton,
+        QApplication,
+        QDialog,
+        QLabel,
+        QMenu,
+        QPlainTextEdit,
+        QTableWidget,
+        QTableWidgetItem,
+        QTabWidget,
+        QTextEdit,
+        QWidget,
+        QWizard,
+    )
 
     if not isinstance(app, QApplication):
         return
     if _AUTO_TRANSLATOR_REF is not None:
         return
 
+    _I18N_ROLE = int(Qt.ItemDataRole.UserRole) + 99
     _orig_label_set_text = QLabel.setText
     _orig_btn_set_text = QAbstractButton.setText
+    _orig_set_wtitle = QWidget.setWindowTitle
+    _orig_set_tooltip = QWidget.setToolTip
+    _orig_act_set_text = QAction.setText
+    _orig_tbl_set_hdrs = QTableWidget.setHorizontalHeaderLabels
+    _orig_tab_set_text = QTabWidget.setTabText
+    _orig_tbl_set_item = QTableWidget.setItem
+    _orig_te_set_plain = QTextEdit.setPlainText
+    _orig_pte_set_plain = QPlainTextEdit.setPlainText
 
     def _wrapped_label_set_text(self: QLabel, text: str) -> None:
         if not _IN_TRANSLATE_TREE and _CURRENT_LANG == "ar" and isinstance(text, str) and text:
@@ -531,13 +598,100 @@ def install_auto_translator(app: object) -> None:
             self.setProperty("_i18n_last_tr", text)
         _orig_btn_set_text(self, text)
 
+    def _wrapped_set_wtitle(self: QWidget, title: str) -> None:
+        if not _IN_TRANSLATE_TREE and _CURRENT_LANG == "ar" and isinstance(title, str) and title:
+            self.setProperty("_i18n_orig_wtitle", title)
+            title = _translate_any_ui_str(title, "ar")
+        _orig_set_wtitle(self, title)
+
+    def _wrapped_set_tooltip(self: QWidget, tip: str) -> None:
+        if not _IN_TRANSLATE_TREE and _CURRENT_LANG == "ar" and isinstance(tip, str) and tip:
+            self.setProperty("_i18n_orig_tooltip", tip)
+            tip = _translate_any_ui_str(tip, "ar")
+        _orig_set_tooltip(self, tip)
+
+    def _wrapped_act_set_text(self: QAction, text: str) -> None:
+        if not _IN_TRANSLATE_TREE and _CURRENT_LANG == "ar" and isinstance(text, str) and text:
+            self.setProperty("_i18n_orig_text", text)
+            text = _translate_any_ui_str(text, "ar")
+        _orig_act_set_text(self, text)
+
+    def _wrapped_tbl_set_hdrs(self: QTableWidget, labels: list[str]) -> None:
+        if not _IN_TRANSLATE_TREE and _CURRENT_LANG == "ar" and labels:
+            self.setProperty("_i18n_orig_hdrs", list(labels))
+            labels = [_translate_any_ui_str(lbl, "ar") for lbl in labels]
+        _orig_tbl_set_hdrs(self, labels)
+
+    def _wrapped_tab_set_text(self: QTabWidget, idx: int, text: str) -> None:
+        if not _IN_TRANSLATE_TREE and _CURRENT_LANG == "ar" and isinstance(text, str) and text:
+            text = _translate_any_ui_str(text, "ar")
+        _orig_tab_set_text(self, idx, text)
+
+    def _wrapped_tbl_set_item(self: QTableWidget, row: int, col: int, item: QTableWidgetItem) -> None:
+        if not _IN_TRANSLATE_TREE and _CURRENT_LANG == "ar" and item is not None:
+            raw_txt = item.text()
+            if raw_txt:
+                if item.data(_I18N_ROLE) is None:
+                    item.setData(_I18N_ROLE, raw_txt)
+                tr_txt = _translate_any_ui_str(raw_txt, "ar")
+                if tr_txt != raw_txt:
+                    item.setText(tr_txt)
+        _orig_tbl_set_item(self, row, col, item)
+
+    def _wrapped_te_set_plain(self: QTextEdit, text: str) -> None:
+        if (
+            not _IN_TRANSLATE_TREE
+            and _CURRENT_LANG == "ar"
+            and isinstance(text, str)
+            and "\n" in text
+            and (text.lstrip().startswith("Client : ") or text.lstrip().startswith("Dossier : "))
+        ):
+            self.setProperty("_i18n_orig_plain", text)
+            text = _translate_any_ui_str(text, "ar")
+        _orig_te_set_plain(self, text)
+
+    def _wrapped_pte_set_plain(self: QPlainTextEdit, text: str) -> None:
+        if (
+            not _IN_TRANSLATE_TREE
+            and _CURRENT_LANG == "ar"
+            and isinstance(text, str)
+            and "\n" in text
+            and (text.lstrip().startswith("Client : ") or text.lstrip().startswith("Dossier : "))
+        ):
+            self.setProperty("_i18n_orig_plain", text)
+            text = _translate_any_ui_str(text, "ar")
+        _orig_pte_set_plain(self, text)
+
     QLabel.setText = _wrapped_label_set_text  # type: ignore[method-assign]
     QAbstractButton.setText = _wrapped_btn_set_text  # type: ignore[method-assign]
+    QWidget.setWindowTitle = _wrapped_set_wtitle  # type: ignore[method-assign]
+    QWidget.setToolTip = _wrapped_set_tooltip  # type: ignore[method-assign]
+    QAction.setText = _wrapped_act_set_text  # type: ignore[method-assign]
+    QTableWidget.setHorizontalHeaderLabels = _wrapped_tbl_set_hdrs  # type: ignore[method-assign]
+    QTabWidget.setTabText = _wrapped_tab_set_text  # type: ignore[method-assign]
+    QTableWidget.setItem = _wrapped_tbl_set_item  # type: ignore[method-assign]
+    QTextEdit.setPlainText = _wrapped_te_set_plain  # type: ignore[method-assign]
+    QPlainTextEdit.setPlainText = _wrapped_pte_set_plain  # type: ignore[method-assign]
 
     class _AutoI18nFilter(QObject):
         def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # type: ignore[override]
-            if event.type() == QEvent.Type.Show and isinstance(obj, QDialog):
-                if get_langue() == "ar":
+            if event.type() == QEvent.Type.Show:
+                if isinstance(obj, QMenu):
+                    lg = get_langue()
+                    obj.setLayoutDirection(
+                        Qt.LayoutDirection.RightToLeft if lg == "ar" else Qt.LayoutDirection.LeftToRight
+                    )
+                    for act in obj.actions():
+                        atxt = act.text()
+                        if atxt:
+                            orig_at = act.property("_i18n_orig_text")
+                            if orig_at is None:
+                                orig_at = atxt
+                                act.setProperty("_i18n_orig_text", orig_at)
+                            new_at = _translate_any_ui_str(str(orig_at), lg) if lg == "ar" else str(orig_at)
+                            if new_at != atxt:
+                                act.setText(new_at)
+                elif isinstance(obj, QDialog) and get_langue() == "ar":
                     translate_widget_tree(obj, "ar")
                     if isinstance(obj, QWizard) and not obj.property("_i18n_wiz_hooked"):
                         obj.setProperty("_i18n_wiz_hooked", True)

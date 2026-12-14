@@ -43,6 +43,8 @@ from docs_generator import (
     generer_bl_reparation_pdf,
     generer_bon_enlevement_pdf,
     generer_bon_retour_pdf,
+    generer_document_pdf,
+    generer_fiche_prise_en_charge_pdf,
     generer_fiche_visite_pdf,
 )
 from models import (
@@ -217,7 +219,7 @@ def _resume_financier(rec: SAVReclamation) -> Dict[str, Any]:
             "reste_a_payer": str(d_reste),
             "reste_a_payer_affiche": format_tnd(d_reste),
             "pdf_url": f"/api/documents/{devis_actif.id_document}/pdf"
-            if devis_actif.id_document and devis_actif.chemin_pdf
+            if devis_actif.id_document
             else None,
         }
 
@@ -354,7 +356,7 @@ def _serialize_reclamation_detail(rec: SAVReclamation) -> Dict[str, Any]:
                 else None,
                 "statut_document": d.statut_document.value,
                 "statut_reglement": d.statut_reglement.value,
-                "pdf_url": f"/api/documents/{d.id_document}/pdf" if d.id_document and d.chemin_pdf else None,
+                "pdf_url": f"/api/documents/{d.id_document}/pdf" if d.id_document else None,
             }
             for d in rec.documents
         ],
@@ -534,7 +536,16 @@ def create_mobile_app(
     # -------------------------------------------------------------------------
 
     async def api_health(request: Request) -> Response:
-        return JSONResponse({"status": "OK", "bind": f"{BIND_HOST}:{BIND_PORT}", "stt_mode": "LOCAL_FASTER_WHISPER"})
+        from app_updater import get_mobile_server_version
+
+        return JSONResponse(
+            {
+                "status": "OK",
+                "version": get_mobile_server_version(),
+                "bind": f"{BIND_HOST}:{BIND_PORT}",
+                "stt_mode": "LOCAL_FASTER_WHISPER",
+            }
+        )
 
     async def api_login(request: Request) -> Response:
         import time
@@ -786,7 +797,7 @@ def create_mobile_app(
         raw_bytes = await upload.read()
         filename = getattr(upload, "filename", "memo.webm") or "memo.webm"
         content_type = getattr(upload, "content_type", None)
-        language_hint = form.get("language")
+        language_hint = form.get("langue") or form.get("language")
 
         try:
             ext = validate_audio_upload(filename, content_type, len(raw_bytes))
@@ -1326,24 +1337,54 @@ def create_mobile_app(
 
         id_doc = int(request.path_params["id_document"])
         doc = sav_db.get_document(id_doc)
-        if doc is None or not doc.chemin_pdf:
-            return JSONResponse({"detail": "Document PDF introuvable."}, status_code=404)
+        if doc is None:
+            return JSONResponse({"detail": "Document introuvable en base."}, status_code=404)
 
         try:
-            _check_reclamation_access(claims, doc.id_reclamation)
+            rec = _check_reclamation_access(claims, doc.id_reclamation)
         except PermissionError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=403)
         except LookupError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=404)
 
-        pdf_file = Path(doc.chemin_pdf)
-        if not pdf_file.exists():
-            alt_pdf = media_root / "pdfs" / pdf_file.name
-            if alt_pdf.is_file():
-                pdf_file = alt_pdf
+        pdf_file: Optional[Path] = None
+        if doc.chemin_pdf:
+            raw_pdf = str(doc.chemin_pdf).strip()
+            cand = Path(raw_pdf)
+            norm_name = Path(raw_pdf.replace("\\", "/")).name
+            if cand.is_file():
+                pdf_file = cand
             else:
-                return JSONResponse({"detail": "Fichier PDF absent sur disque."}, status_code=404)
-        return FileResponse(str(pdf_file), media_type="application/pdf", filename=f"{doc.numero_document}.pdf")
+                alt_pdf = media_root / "pdfs" / norm_name
+                if alt_pdf.is_file():
+                    pdf_file = alt_pdf
+
+        # Régénération à la volée depuis la base si le fichier est absent sur disque
+        if pdf_file is None:
+            safe_num = (doc.numero_document or f"DOC-{id_doc}").replace("/", "_").replace("\\", "_")
+            out_pdf = media_root / "pdfs" / f"{safe_num}.pdf"
+            nom_soc = sav_db.get_nom_societe_polysoft()
+            entete = sav_db.get_entete_polysoft(rec.magasin_bc_erp)
+
+            if doc.type_document == TypeDocument.FICHE_PRISE_EN_CHARGE:
+                generer_fiche_prise_en_charge_pdf(
+                    rec, doc, out_pdf, nom_societe=nom_soc, entete_lignes=entete or None
+                )
+            else:
+                # Couvre BON_RETOUR, BON_ENLEVEMENT, BL_REPARATION et DEVIS_SAV
+                generer_document_pdf(
+                    rec, doc, out_pdf, nom_societe=nom_soc, entete_lignes=entete or None
+                )
+
+            if doc.id_document is not None:
+                sav_db.maj_chemin_pdf_document(doc.id_document, str(out_pdf.resolve()))
+            pdf_file = out_pdf
+
+        return FileResponse(
+            str(pdf_file),
+            media_type="application/pdf",
+            filename=f"{doc.numero_document}.pdf",
+        )
 
     async def api_piece_jointe_image(request: Request) -> Response:
         try:
@@ -1412,6 +1453,17 @@ def create_mobile_app(
                 status_code=409,
             )
 
+        if rec.statut_global not in (StatutDossier.ENLEVEMENT_PLANIFIE, StatutDossier.BON_RETOUR_EMIS):
+            return JSONResponse(
+                {
+                    "detail": (
+                        f"Confirmation d'enlèvement impossible au statut {rec.statut_global.value} "
+                        "(attendu : ENLEVEMENT_PLANIFIE ou BON_RETOUR_EMIS)."
+                    )
+                },
+                status_code=400,
+            )
+
         chauffeur = str(body.get("chauffeur") or "").strip() or _nom_agent(claims.get("id_agent")) or _nom_agent(rec.id_agent_affecte)
         camion = str(body.get("camion") or "").strip() or None
         commentaire = str(body.get("commentaire") or "").strip() or "Article enlevé chez le client (Mobile PWA)"
@@ -1427,38 +1479,6 @@ def create_mobile_app(
                 sig_dest.unlink(missing_ok=True)
                 return JSONResponse({"detail": "Signature PNG invalide."}, status_code=400)
             sig_path_str = str(sig_dest.resolve())
-            sav_db.ajouter_piece_jointe(
-                SAVPieceJointe(
-                    id_reclamation=id_rec,
-                    type_piece=TypePieceJointe.SIGNATURE_CLIENT,
-                    chemin_fichier=sig_path_str,
-                    nom_original=sig_dest.name,
-                    ajoute_par=claims["sub"],
-                )
-            )
-
-        sav_db.enregistrer_cr_visite(
-            id_reclamation=id_rec,
-            id_agent=claims.get("id_agent") or rec.id_agent_affecte,
-            statut_rdv=StatutRdv.REALISE,
-            compte_rendu=commentaire,
-            signature_client_chemin=sig_path_str,
-            canal_saisie=CanalSaisie.MOBILE_PWA,
-            date_passage_reelle=dt_passage or datetime.now(),
-            type_rdv=TypeRdv.ENLEVEMENT,
-        )
-
-        # Mettre à jour et régénérer le BE- actif avec la signature client
-        nom_soc = sav_db.get_nom_societe_polysoft()
-        entete = sav_db.get_entete_polysoft(rec.magasin_bc_erp)
-        doc_be = sav_db.get_document_actif(id_rec, TypeDocument.BON_ENLEVEMENT)
-        if doc_be is not None and doc_be.id_document is not None:
-            doc_be = sav_db.maj_document_terrain(
-                doc_be.id_document,
-                signature_client_chemin=sig_path_str,
-                chauffeur=chauffeur or doc_be.chauffeur,
-                camion=camion or doc_be.camion,
-            )
 
         role = RoleUtilisateur(claims["role"])
         current = rec
@@ -1473,9 +1493,47 @@ def create_mobile_app(
                     commentaire=commentaire,
                 )
             except OptimisticLockError as exc:
+                if sig_dest:
+                    sig_dest.unlink(missing_ok=True)
                 return JSONResponse({"detail": str(exc)}, status_code=409)
             except WorkflowError as exc:
+                if sig_dest:
+                    sig_dest.unlink(missing_ok=True)
                 return JSONResponse({"detail": str(exc)}, status_code=400)
+
+        if sig_dest is not None and sig_path_str is not None:
+            sav_db.ajouter_piece_jointe(
+                SAVPieceJointe(
+                    id_reclamation=id_rec,
+                    type_piece=TypePieceJointe.SIGNATURE_CLIENT,
+                    chemin_fichier=sig_path_str,
+                    nom_original=sig_dest.name,
+                    ajoute_par=claims["sub"],
+                )
+            )
+
+        sav_db.enregistrer_cr_visite(
+            id_reclamation=id_rec,
+            id_agent=claims.get("id_agent") or current.id_agent_affecte,
+            statut_rdv=StatutRdv.REALISE,
+            compte_rendu=commentaire,
+            signature_client_chemin=sig_path_str,
+            canal_saisie=CanalSaisie.MOBILE_PWA,
+            date_passage_reelle=dt_passage or datetime.now(),
+            type_rdv=TypeRdv.ENLEVEMENT,
+        )
+
+        # Mettre à jour et régénérer le BE- actif avec la signature client
+        nom_soc = sav_db.get_nom_societe_polysoft()
+        entete = sav_db.get_entete_polysoft(current.magasin_bc_erp)
+        doc_be = sav_db.get_document_actif(id_rec, TypeDocument.BON_ENLEVEMENT)
+        if doc_be is not None and doc_be.id_document is not None:
+            doc_be = sav_db.maj_document_terrain(
+                doc_be.id_document,
+                signature_client_chemin=sig_path_str,
+                chauffeur=chauffeur or doc_be.chauffeur,
+                camion=camion or doc_be.camion,
+            )
 
         pdf_be_url: Optional[str] = None
         if doc_be is not None and doc_be.id_document is not None:
@@ -1577,15 +1635,6 @@ def create_mobile_app(
                 sig_dest.unlink(missing_ok=True)
                 return JSONResponse({"detail": "Signature PNG invalide."}, status_code=400)
             sig_path_str = str(sig_dest.resolve())
-            sav_db.ajouter_piece_jointe(
-                SAVPieceJointe(
-                    id_reclamation=id_rec,
-                    type_piece=TypePieceJointe.SIGNATURE_CLIENT,
-                    chemin_fichier=sig_path_str,
-                    nom_original=sig_dest.name,
-                    ajoute_par=claims["sub"],
-                )
-            )
 
         try:
             current = sav_db.changer_statut(
@@ -1605,6 +1654,17 @@ def create_mobile_app(
             if sig_dest:
                 sig_dest.unlink(missing_ok=True)
             return JSONResponse({"detail": str(exc)}, status_code=400)
+
+        if sig_dest is not None and sig_path_str is not None:
+            sav_db.ajouter_piece_jointe(
+                SAVPieceJointe(
+                    id_reclamation=id_rec,
+                    type_piece=TypePieceJointe.SIGNATURE_CLIENT,
+                    chemin_fichier=sig_path_str,
+                    nom_original=sig_dest.name,
+                    ajoute_par=claims["sub"],
+                )
+            )
 
         sav_db.enregistrer_cr_visite(
             id_reclamation=id_rec,
