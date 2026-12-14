@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 APP_ID = "MeublesCinqEtoiles.SAV"
-APP_VERSION = "0.1.0-beta.5"
+APP_VERSION = "0.1.0-beta.6"
 DEFAULT_UPDATE_REPO_URL = "https://github.com/hentatikais/SAV"
 MOBILE_UPDATE_ASSET_NAME = "SAV_Serveur_Mobile-win.zip"
 
@@ -190,7 +190,7 @@ def _run_ps_script_sync(ps_script: Path, *, elevate: bool = False) -> int:
         ctypes.windll.kernel32.WaitForSingleObject(h_proc, 180000)
         exit_code = wintypes.DWORD(0)
         ctypes.windll.kernel32.GetExitCodeProcess(h_proc, ctypes.byref(exit_code))
-        return int(exit_code.value)
+        return exit_code.value
     finally:
         ctypes.windll.kernel32.CloseHandle(h_proc)
 
@@ -315,7 +315,7 @@ def get_current_app_version() -> str:
             import velopack  # type: ignore
 
             mgr = velopack.UpdateManager(velopack.HttpSource("http://127.0.0.1"))
-            ver = str(mgr.get_current_version() or "").strip().lstrip("v")
+            ver = (mgr.get_current_version() or "").strip().lstrip("v")
             if ver:
                 return ver
     except Exception:

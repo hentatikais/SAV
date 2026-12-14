@@ -1363,6 +1363,9 @@ class SAVMainWindow(QMainWindow):
         elif dlg.restored:
             try:
                 if Path("erp_config.json").is_file():
+                    from ui.dialog_polysoft import repair_erp_config_if_legacy
+
+                    repair_erp_config_if_legacy(Path("erp_config.json"))
                     self.erp = PolysoftERPGateway("erp_config.json")
                     self._check_erp_health_async()
             except Exception as exc:
@@ -1715,6 +1718,10 @@ def main() -> int:
 
     erp: Optional[PolysoftERPGateway] = None
     try:
+        from ui.dialog_polysoft import repair_erp_config_if_legacy
+
+        if repair_erp_config_if_legacy(Path("erp_config.json")):
+            logger.info("erp_config.json migré automatiquement vers le schéma Polysoft à jour.")
         erp = PolysoftERPGateway("erp_config.json")
         logger.info("Passerelle Polysoft chargée depuis erp_config.json.")
     except ERPConfigError as exc:

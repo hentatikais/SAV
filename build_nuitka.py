@@ -141,6 +141,11 @@ def build_desktop_cmd(
                 if DEFAULT_ICON.exists()
                 else []
             ),
+            *(
+                [f"--include-data-files={ROOT_DIR / 'erp_config.example.json'}=erp_config.example.json"]
+                if (ROOT_DIR / "erp_config.example.json").exists()
+                else []
+            ),
             # Tous les autres modules Python (ui/*, QtPdf, QtPrintSupport, pyodbc, reportlab,
             # openpyxl, pyqtgraph, numpy, bcrypt, jwt, qrcode, PIL) sont suivis statiquement par Nuitka.
             "--nofollow-import-to=pytest",

@@ -2867,5 +2867,48 @@ def test_tray_alerts_ar_translation_et_session_desktop(sav_db_path: Path, tmp_pa
         assert get_langue() == "fr"
 
 
+def test_polysoft_dialog_fallback_et_reparation_schema(tmp_path: Path) -> None:
+    """Vérifie que _load_base_config utilise le vrai schéma Polysoft et répare l'ancien fallback tel/gsm/matfisc."""
+    import json
+
+    from ui.dialog_polysoft import _load_base_config, repair_erp_config_if_legacy
+
+    cfg_missing = tmp_path / "absent.json"
+    ex_missing = tmp_path / "absent_ex.json"
+    loaded = _load_base_config(cfg_missing, ex_missing)
+    assert loaded["tables"]["bc_lignes"] == "LIGBCDVCLI"
+    assert loaded["columns"]["client"]["telephone"] == "tel1"
+    assert loaded["columns"]["client"]["telephone_2"] == "tel2"
+    assert loaded["columns"]["client"]["matricule_fiscal"] == "codtva"
+
+    # Ancien erp_config.json cassé (tel/gsm/matfisc/BCDVCLIL) -> réparé en conservant connection
+    broken_cfg = tmp_path / "erp_config.json"
+    broken_cfg.write_text(
+        json.dumps(
+            {
+                "connection": {"server": "192.168.1.140\\POL,1433", "database": "PsMCe", "uid": "sa", "password_dpapi": "ENC"},
+                "tables": {"client": "CLIENT", "bc_entete": "BCDVCLI", "bc_lignes": "BCDVCLIL"},
+                "columns": {"client": {"code": "codcli", "nom": "raisoc", "telephone": "tel", "telephone_2": "gsm", "matricule_fiscal": "matfisc"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    repaired = _load_base_config(broken_cfg, ex_missing)
+    assert repaired["connection"]["server"] == "192.168.1.140\\POL,1433"
+    assert repaired["connection"]["password_dpapi"] == "ENC"
+    assert repaired["tables"]["bc_lignes"] == "LIGBCDVCLI"
+    assert repaired["columns"]["client"]["telephone"] == "tel1"
+    assert repaired["columns"]["client"]["telephone_2"] == "tel2"
+    assert repaired["columns"]["client"]["matricule_fiscal"] == "codtva"
+
+    assert repair_erp_config_if_legacy(broken_cfg, ex_missing) is True
+    persisted = json.loads(broken_cfg.read_text(encoding="utf-8"))
+    assert persisted["connection"]["password_dpapi"] == "ENC"
+    assert persisted["tables"]["bc_lignes"] == "LIGBCDVCLI"
+    assert persisted["columns"]["client"]["telephone"] == "tel1"
+    assert repair_erp_config_if_legacy(broken_cfg, ex_missing) is False
+
+
+
 
 

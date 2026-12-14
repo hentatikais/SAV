@@ -12,6 +12,7 @@ Respecte les Hard Constraints :
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -57,37 +58,147 @@ def _list_sql_server_drivers() -> List[str]:
         return defaults
 
 
+_POLYSOFT_DEFAULT_SCHEMA: Dict[str, Any] = {
+    "connection": {
+        "driver": "ODBC Driver 17 for SQL Server",
+        "server": "SERVEUR-ERP\\SQLEXPRESS",
+        "database": "POLYSOFT",
+        "uid": "sav_reader",
+        "trusted_connection": False,
+        "timeout_sec": 7,
+        "lock_timeout_ms": 3000,
+    },
+    "tables": {
+        "client": "CLIENT",
+        "bc_entete": "BCDVCLI",
+        "bc_lignes": "LIGBCDVCLI",
+        "bl": "BLBR",
+        "reglement": "REGCLI",
+        "article": "ARTICLE",
+    },
+    "columns": {
+        "client": {
+            "code": "codcli",
+            "nom": "raisoc",
+            "telephone": "tel1",
+            "telephone_2": "tel2",
+            "adresse": "adr",
+            "ville": "ville",
+            "matricule_fiscal": "codtva",
+            "cin": "cin",
+        },
+        "bc_entete": {
+            "numero": "numfac",
+            "type_facture": "typfac",
+            "annuler": "annuler",
+            "date_bc": "datBc",
+            "date_facture": "datfac",
+            "date_livraison": "DateLiv",
+            "code_client": "codcli",
+            "nom_client": "raisoc",
+            "depot": "CodDep",
+            "montant": "mntbon",
+            "total_acompte": "TotAcmpt",
+            "total_livre": "TotLivre",
+        },
+        "bc_lignes": {
+            "numero_bc": "numfac",
+            "code_article": "codart",
+            "designation": "desart",
+            "quantite": "quantite",
+            "prix_ttc": "ttclig",
+        },
+        "bl": {
+            "numero": "numfac",
+            "numero_bc": "numcom",
+            "type_facture": "typfac",
+            "annuler": "annuler",
+            "date_livraison": "datfac",
+            "code_client": "codcli",
+            "code_article": "",
+            "montant": "mntbon",
+            "reste": "reste",
+        },
+        "reglement": {
+            "numero_caisse": "numcais",
+            "code_client": "codcli",
+            "date_reglement": "datreg",
+            "montant": "mntreg",
+            "mode_reglement": "modreg",
+        },
+        "article": {
+            "code": "codart",
+            "designation": "desart",
+            "famille": "famart",
+            "fournisseur": "codfrs",
+            "prix_vente_ht": "PUDHT",
+            "taux_tva": "tautva",
+            "duree_garantie_mois": "durgar",
+        },
+    },
+}
+
+
+def _is_legacy_broken_template(cfg: Dict[str, Any]) -> bool:
+    """Détecte un `erp_config.json` généré par l'ancien fallback (`tel`/`gsm`/`matfisc`/`BCDVCLIL`)."""
+    tables = cfg.get("tables") or {}
+    cli_cols = (cfg.get("columns") or {}).get("client") or {}
+    return (
+        tables.get("bc_lignes") == "BCDVCLIL"
+        and cli_cols.get("telephone") == "tel"
+        and cli_cols.get("telephone_2") == "gsm"
+        and cli_cols.get("matricule_fiscal") == "matfisc"
+    )
+
+
+def _load_template_schema(example_path: Path) -> Dict[str, Any]:
+    candidates = [
+        example_path,
+        Path(__file__).resolve().parent.parent / "erp_config.example.json",
+        Path(sys.executable).resolve().parent / "erp_config.example.json",
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            try:
+                return json.loads(cand.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+    return json.loads(json.dumps(_POLYSOFT_DEFAULT_SCHEMA))
+
+
+def repair_erp_config_if_legacy(
+    config_path: Path,
+    example_path: Path = Path("erp_config.example.json"),
+) -> bool:
+    """
+    Répare sur disque un `erp_config.json` créé par l'ancien template défectueux (`tel`/`gsm`/`matfisc`/`BCDVCLIL`)
+    en mettant à jour `tables` et `columns` sans toucher à `connection` ni au mot de passe DPAPI.
+    Retourne `True` si le fichier a été réparé.
+    """
+    if not config_path.is_file():
+        return False
+    try:
+        cfg = json.loads(config_path.read_text(encoding="utf-8"))
+        if not _is_legacy_broken_template(cfg):
+            return False
+        tpl = _load_template_schema(example_path)
+        cfg["tables"] = json.loads(json.dumps(tpl["tables"]))
+        cfg["columns"] = json.loads(json.dumps(tpl["columns"]))
+        config_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+        return True
+    except Exception:
+        return False
+
+
 def _load_base_config(config_path: Path, example_path: Path) -> Dict[str, Any]:
-    for candidate in (config_path, example_path):
-        if candidate.exists():
-            return json.loads(candidate.read_text(encoding="utf-8"))
-    return {
-        "connection": {
-            "driver": "ODBC Driver 17 for SQL Server",
-            "server": "SERVEUR-ERP\\SQLEXPRESS",
-            "database": "POLYSOFT",
-            "uid": "sav_reader",
-            "trusted_connection": False,
-            "timeout_sec": 5,
-            "lock_timeout_ms": 3000,
-        },
-        "tables": {
-            "client": "CLIENT",
-            "bc_entete": "BCDVCLI",
-            "bc_lignes": "BCDVCLIL",
-            "bl": "BLBR",
-            "reglement": "REGCLI",
-            "article": "ARTICLE",
-        },
-        "columns": {
-            "client": {"code": "codcli", "nom": "raisoc", "telephone": "tel", "telephone_2": "gsm", "adresse": "adr", "ville": "ville", "matricule_fiscal": "matfisc"},
-            "bc_entete": {"numero": "numbon", "type_facture": "typfac", "annuler": "annuler", "date_bc": "Datbc", "date_facture": "datfac", "date_livraison": "DateLiv", "code_client": "codcli", "nom_client": "raisoc", "depot": "coddep", "montant": "mntbon", "total_acompte": "TotAcmpt", "total_livre": "TotLivre"},
-            "bc_lignes": {"numero_bc": "numbon", "code_article": "codart", "designation": "desart", "quantite": "qte", "prix_ttc": "puttc"},
-            "bl": {"numero": "numbon", "numero_bc": "numbc", "type_facture": "typfac", "annuler": "annuler", "date_livraison": "datfac", "code_client": "codcli", "code_article": "codart", "montant": "mntbon", "reste": "reste"},
-            "reglement": {"numero_caisse": "numcais", "code_client": "codcli", "date_reglement": "datreg", "montant": "mntreg", "mode_reglement": "modreg"},
-            "article": {"code": "codart", "designation": "desart", "famille": "famille", "fournisseur": "fournisseur", "prix_vente_ht": "pvht", "taux_tva": "tva", "duree_garantie_mois": "garantie_mois"},
-        },
-    }
+    if config_path.is_file():
+        cfg = json.loads(config_path.read_text(encoding="utf-8"))
+        if _is_legacy_broken_template(cfg):
+            tpl = _load_template_schema(example_path)
+            cfg["tables"] = json.loads(json.dumps(tpl["tables"]))
+            cfg["columns"] = json.loads(json.dumps(tpl["columns"]))
+        return cfg
+    return _load_template_schema(example_path)
 
 
 class DialogConnexionPolysoft(QDialog):
