@@ -1856,6 +1856,57 @@ def create_mobile_app(
 
     hrana_lock = _threading.Lock()
     hrana_sessions: Dict[str, Tuple[_sqlite3.Connection, float]] = {}
+    hrana_idle_conns: List[_sqlite3.Connection] = []
+    hrana_token_cache: Dict[str, Any] = {"val": "", "exp": 0.0}
+
+    def _hrana_acquire_conn() -> _sqlite3.Connection:
+        while hrana_idle_conns:
+            c_idle = hrana_idle_conns.pop()
+            try:
+                if c_idle.in_transaction:
+                    c_idle.rollback()
+                return c_idle
+            except Exception:
+                try:
+                    c_idle.close()
+                except Exception:
+                    pass
+        c_new = _sqlite3.connect(sav_db.db_path, timeout=15.0, isolation_level=None, check_same_thread=False)
+        c_new.execute("PRAGMA foreign_keys = ON")
+        c_new.execute("PRAGMA busy_timeout = 15000")
+        c_new.execute("PRAGMA synchronous = NORMAL")
+        return c_new
+
+    def _hrana_release_conn(conn: _sqlite3.Connection) -> None:
+        try:
+            if conn.in_transaction:
+                conn.rollback()
+            if len(hrana_idle_conns) < 8:
+                hrana_idle_conns.append(conn)
+                return
+            conn.close()
+        except Exception:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _hrana_close_all() -> None:
+        with hrana_lock:
+            for _k, (c_old, _ts) in list(hrana_sessions.items()):
+                try:
+                    if c_old.in_transaction:
+                        c_old.rollback()
+                    c_old.close()
+                except Exception:
+                    pass
+            hrana_sessions.clear()
+            while hrana_idle_conns:
+                c_idle = hrana_idle_conns.pop()
+                try:
+                    c_idle.close()
+                except Exception:
+                    pass
 
     def _hrana_cleanup_expired(now_ts: float) -> None:
         expired = [k for k, (_c, ts) in hrana_sessions.items() if now_ts - ts > 60.0]
@@ -1897,8 +1948,19 @@ def create_mobile_app(
         if not auth.startswith("Bearer "):
             raise PermissionError("En-tête Authorization Bearer manquant.")
         tok = auth[7:].strip()
-        expected = sav_db.get_or_create_db_sync_token()
+        now_t = time.monotonic()
+        expected = hrana_token_cache["val"]
+        if not expected or now_t > hrana_token_cache["exp"]:
+            expected = sav_db.get_or_create_db_sync_token()
+            hrana_token_cache["val"] = expected
+            hrana_token_cache["exp"] = now_t + 30.0
         if _secrets.compare_digest(tok, expected):
+            return
+        # En cas de rotation récente du token en base, vérifier une fois sans cache
+        fresh = sav_db.get_or_create_db_sync_token()
+        hrana_token_cache["val"] = fresh
+        hrana_token_cache["exp"] = now_t + 30.0
+        if _secrets.compare_digest(tok, fresh):
             return
         # Accepte aussi un JWT applicatif valide (ADMIN / RESPONSABLE_SAV)
         claims = decode_access_token(tok, secret_key=jwt_secret)
@@ -1915,9 +1977,7 @@ def create_mobile_app(
                 conn, _ = hrana_sessions[baton_in]
                 baton = str(baton_in)
             else:
-                conn = _sqlite3.connect(sav_db.db_path, timeout=15.0, isolation_level=None, check_same_thread=False)
-                conn.execute("PRAGMA foreign_keys = ON")
-                conn.execute("PRAGMA journal_mode = WAL")
+                conn = _hrana_acquire_conn()
                 baton = uuid.uuid4().hex
                 hrana_sessions[baton] = (conn, now_ts)
 
@@ -1927,12 +1987,7 @@ def create_mobile_app(
                 rtype = r.get("type")
                 if rtype == "close":
                     hrana_sessions.pop(baton, None)
-                    try:
-                        if conn.in_transaction:
-                            conn.rollback()
-                        conn.close()
-                    except Exception:
-                        pass
+                    _hrana_release_conn(conn)
                     closed = True
                     results.append({"type": "ok", "response": {"type": "close"}})
                     break
@@ -2083,6 +2138,7 @@ def create_mobile_app(
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+            _hrana_close_all()
             server_logger.info("Serveur Mobile SAV arrêté.")
 
     starlette_app = Starlette(

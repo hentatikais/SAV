@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 APP_ID = "MeublesCinqEtoiles.SAV"
-APP_VERSION = "0.1.0-beta.7"
+APP_VERSION = "0.1.0-beta.8"
 DEFAULT_UPDATE_REPO_URL = "https://github.com/hentatikais/SAV"
 MOBILE_UPDATE_ASSET_NAME = "SAV_Serveur_Mobile-win.zip"
 

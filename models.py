@@ -856,6 +856,7 @@ class SAVDocument:
     chauffeur: Optional[str] = None
     camion: Optional[str] = None
     canal_emission: CanalSaisie = CanalSaisie.DESKTOP
+    cycle_reouverture: int = 0
     row_version: int = 1
     lignes: List[SAVLigneChiffrage] = field(default_factory=list)
     reglements: List[SAVReglement] = field(default_factory=list)

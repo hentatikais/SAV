@@ -3215,6 +3215,114 @@ def test_pdf_transport_long_matricule_sans_debordement(tmp_path: Path) -> None:
     assert out_bl.is_file() and out_bl.stat().st_size > 1000
 
 
+def test_optimisations_poste_distant_cache_batch_et_wizard_zero_rtt(sav_db_path: Path, monkeypatch) -> None:
+    """Vérifie le cache des paramètres/camions, le batch KPI et la suppression des RTT redondants du Wizard."""
+    from contextlib import contextmanager
+    from PySide6.QtWidgets import QApplication
+
+    from models import SAVAgent, SAVClient, SAVReclamation, SAVReclamationLigne, SAVUtilisateur
+    from ui.wizard_transition import WizardTransitionStatut
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    db = SAVDatabase(sav_db_path)
+    resp = db.creer_utilisateur(
+        SAVUtilisateur(login="resp.perf", nom_complet="Resp Perf", role=RoleUtilisateur.RESPONSABLE_SAV),
+        "RespPass!1",
+    )
+    ag = db.creer_agent(SAVAgent(nom_complet="Kamel Perf", profil_technicien="DOMICILE"))
+    id_cam = db.ajouter_camion("999 TU 111", "IVECO PERF")
+    db.ajouter_chauffeur("Kamel Perf", id_camion_defaut=id_cam)
+    db.sauvegarder_info_dossier_polysoft({"nom_societe": "MCE PERF", "taux_fodec": "1.00"})
+    db.sauvegarder_entetes_polysoft([{"cod_dep": "DC", "lignes": ["MCE PERF", "ARIANA"]}])
+    db.set_parcours_simplifie(True)
+
+    rec = db.creer_reclamation(
+        SAVReclamation(
+            numero_dossier="",
+            source_origine=SourceOrigine.CLIENT_ERP,
+            mode_intervention=ModeIntervention.RETOUR_USINE,
+            id_agent_affecte=ag.id_agent,
+            client=SAVClient(code_client_erp="CLI-PERF", nom_raison_sociale="Client Perf", telephone="22110099"),
+            lignes=[
+                SAVReclamationLigne(
+                    type_ligne=TypeLigne.ARTICLE_ERP,
+                    code_article_erp="ART-PERF",
+                    designation="Canapé Perf",
+                    type_garantie_calcule=TypeGarantie.SOUS_GARANTIE,
+                    type_garantie_retenu=TypeGarantie.SOUS_GARANTIE,
+                )
+            ],
+        ),
+        utilisateur="resp.perf",
+    )
+    assert rec.id_reclamation is not None
+
+    # Simule le mode poste distant (`is_turso = True`) pour activer le cache TTL et compter les connexions
+    db.is_turso = True
+    # Pré-chauffage des caches référentiels + paramètres
+    assert db.get_nom_societe_polysoft() == "MCE PERF"
+    assert db.get_taux_fodec_dossier() == Decimal("1.00")
+    assert db.get_entete_polysoft() == ["MCE PERF", "ARIANA"]
+    assert db.est_parcours_simplifie() is True
+    assert db.get_camion_defaut_chauffeur("Kamel Perf") == "999 TU 111 (IVECO PERF)"
+    _ = db.lister_agents(actifs_seulement=False)
+    _ = db.lister_agents(profil="DOMICILE")
+    _ = db.lister_agents(profil="USINE")
+    _ = db.lister_camions()
+
+    nb_conns = 0
+    orig_conn = db._connection
+
+    @contextmanager
+    def _counting_conn():
+        nonlocal nb_conns
+        nb_conns += 1
+        with orig_conn() as c:
+            yield c
+
+    monkeypatch.setattr(db, "_connection", _counting_conn)
+
+    # 1. Lectures cachées + verrou en mémoire + ouverture complète du Wizard = 0 RTT !
+    assert db.get_nom_societe_polysoft() == "MCE PERF"
+    assert db.get_taux_fodec_dossier() == Decimal("1.00")
+    assert db.get_entete_polysoft() == ["MCE PERF", "ARIANA"]
+    assert db.est_parcours_simplifie() is True
+    assert db.get_camion_defaut_chauffeur("Kamel Perf") == "999 TU 111 (IVECO PERF)"
+    locks = db.statut_verrou_techniciens(rec.id_reclamation, reclamation=rec)
+    assert locks["domicile_verrouille"] is False
+    wiz = WizardTransitionStatut(db, rec, resp.login, resp.role, user=resp)
+    assert wiz.txt_bl_chauffeur.currentText() == "Kamel Perf"
+    assert wiz.txt_bl_camion.currentText() == "999 TU 111 (IVECO PERF)"
+    assert nb_conns == 0
+
+    # 2. Invalidation du cache lors d'une mise à jour de paramètre
+    db.set_parcours_simplifie(False)
+    assert db.est_parcours_simplifie() is False
+
+    # 3. calculer_kpis regroupe les 13 requêtes dans 1 seul execute_batch quand disponible
+    batch_calls: list[int] = []
+
+    @contextmanager
+    def _batch_conn():
+        with orig_conn() as raw_c:
+            class _BatchProxy:
+                def execute(self, sql, params=()):
+                    return raw_c.execute(sql, params)
+
+                def execute_batch(self, stmts):
+                    batch_calls.append(len(stmts))
+                    return [raw_c.execute(s, p) for s, p in stmts]
+
+            yield _BatchProxy()
+
+    monkeypatch.setattr(db, "_connection", _batch_conn)
+    kpis = db.calculer_kpis()
+    assert kpis["total_dossiers"] == 1
+    assert 13 in batch_calls
+
+
 
 
 

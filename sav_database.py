@@ -909,6 +909,13 @@ class SAVDatabase:
         nom = (nom_chauffeur or "").strip()
         if not nom:
             return None
+        if self.is_turso:
+            cible = nom.lower()
+            for ch in self.lister_chauffeurs(actifs_seulement=True):
+                if str(ch.get("nom_complet") or "").strip().lower() == cible:
+                    lbl = str(ch.get("camion_label") or "").strip()
+                    return lbl or None
+            return None
         with self._connection() as conn:
             row = conn.execute(
                 """
@@ -1573,33 +1580,39 @@ class SAVDatabase:
                 """,
                 (payload,),
             )
+        self.invalider_cache_referentiels("polysoft_info_dossier")
+
+    def _get_polysoft_info_dossier(self) -> Dict[str, Any]:
+        cached = self._cache_get("polysoft_info_dossier")
+        if cached is not None:
+            return dict(cached)
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT valeur FROM sav_parametres WHERE cle = 'polysoft_info_dossier'"
+            ).fetchone()
+        info: Dict[str, Any] = {}
+        if row and row["valeur"]:
+            try:
+                parsed = json.loads(row["valeur"])
+                if isinstance(parsed, dict):
+                    info = parsed
+            except ValueError:
+                info = {}
+        self._cache_set("polysoft_info_dossier", info, ttl=300.0)
+        return dict(info)
 
     def get_nom_societe_polysoft(self, defaut: str = "SERVICE APRÈS-VENTE (SAV)") -> str:
         """Retourne le nom officiel du dossier Polysoft (ex: 'MEUBLES CINQ ETOILES') depuis le snapshot."""
-        with self._connection() as conn:
-            row = conn.execute(
-                "SELECT valeur FROM sav_parametres WHERE cle = 'polysoft_info_dossier'"
-            ).fetchone()
-        if not row or not row["valeur"]:
-            return defaut
-        try:
-            info = json.loads(row["valeur"])
-            nom = str(info.get("nom_societe", "")).strip()
-            return nom or defaut
-        except ValueError:
-            return defaut
+        info = self._get_polysoft_info_dossier()
+        nom = str(info.get("nom_societe", "")).strip()
+        return nom or defaut
 
     def get_taux_fodec_dossier(self) -> Decimal:
         """Retourne le taux FODEC (%) du dossier Polysoft (ex: Decimal('1.00') si assujetti)."""
-        with self._connection() as conn:
-            row = conn.execute(
-                "SELECT valeur FROM sav_parametres WHERE cle = 'polysoft_info_dossier'"
-            ).fetchone()
-        if row and row["valeur"]:
+        info = self._get_polysoft_info_dossier()
+        if info.get("taux_fodec") is not None:
             try:
-                info = json.loads(row["valeur"])
-                if info.get("taux_fodec") is not None:
-                    return to_decimal(info["taux_fodec"], "0.01")
+                return to_decimal(info["taux_fodec"], "0.01")
             except (ValueError, TypeError):
                 pass
         return Decimal("0.00")
@@ -1616,19 +1629,25 @@ class SAVDatabase:
                 """,
                 (payload,),
             )
+        self.invalider_cache_referentiels("polysoft_entetes_magasins")
 
     def get_entete_polysoft(self, code_depot: Optional[str] = None) -> List[str]:
         """Retourne les lignes d'entête du dossier depuis le snapshot local (utilisable hors-ligne & mobile)."""
-        with self._connection() as conn:
-            row = conn.execute(
-                "SELECT valeur FROM sav_parametres WHERE cle = 'polysoft_entetes_magasins'"
-            ).fetchone()
-        if not row or not row["valeur"]:
-            return []
-        try:
-            entetes: List[Dict[str, Any]] = json.loads(row["valeur"])
-        except ValueError:
-            return []
+        entetes = self._cache_get("polysoft_entetes_magasins")
+        if entetes is None:
+            with self._connection() as conn:
+                row = conn.execute(
+                    "SELECT valeur FROM sav_parametres WHERE cle = 'polysoft_entetes_magasins'"
+                ).fetchone()
+            entetes = []
+            if row and row["valeur"]:
+                try:
+                    parsed = json.loads(row["valeur"])
+                    if isinstance(parsed, list):
+                        entetes = parsed
+                except ValueError:
+                    entetes = []
+            self._cache_set("polysoft_entetes_magasins", entetes, ttl=300.0)
         if not entetes:
             return []
         if code_depot and code_depot.strip():
@@ -2637,6 +2656,7 @@ class SAVDatabase:
                     chauffeur=dr["chauffeur"] if "chauffeur" in dr.keys() else None,
                     camion=dr["camion"] if "camion" in dr.keys() else None,
                     canal_emission=CanalSaisie(dr["canal_emission"]),
+                    cycle_reouverture=int(dr["cycle_reouverture"] or 0) if "cycle_reouverture" in dr.keys() else 0,
                     row_version=dr["row_version"],
                     lignes=ch_by_doc.get(doc_id, []),
                     reglements=reg_by_doc.get(doc_id, []),
@@ -3052,20 +3072,84 @@ class SAVDatabase:
             "atelier_rattrapage": atelier_rattrapage,
         }
 
-    def statut_verrou_techniciens(self, id_reclamation: int) -> Dict[str, Any]:
-        """Contrôle sans écriture indiquant l'état de verrouillage ou de rattrapage unique des techniciens."""
-        rec = self.get_reclamation(id_reclamation)
-        if rec is None:
+    @staticmethod
+    def _etat_verrou_techniciens_from_rec(rec: SAVReclamation) -> Dict[str, bool]:
+        """Évalue les verrous techniciens 100 % en mémoire depuis un `SAVReclamation` déjà hydraté (0 RTT)."""
+        if rec.id_reclamation is None or rec.statut_global in (StatutDossier.PRISE_EN_CHARGE, StatutDossier.OUVERT):
             return {
+                "visite_passee": False,
+                "reparation_passee": False,
                 "domicile_verrouille": False,
                 "domicile_rattrapage": False,
                 "atelier_verrouille": False,
                 "atelier_rattrapage": False,
-                "motif_domicile": "",
-                "motif_atelier": "",
             }
-        with self._connection() as conn:
-            st = self._etat_verrou_techniciens_in_tx(conn, rec)
+        min_log_id = 0
+        min_open_dt: Optional[datetime] = None
+        for h in rec.historique:
+            if h.nouveau_statut in (StatutDossier.PRISE_EN_CHARGE, StatutDossier.OUVERT):
+                lid = h.id_log or 0
+                if lid >= min_log_id:
+                    min_log_id = lid
+                    min_open_dt = h.date_changement
+        hist_cycle = {
+            h.nouveau_statut.value
+            for h in rec.historique
+            if (h.id_log or 0) > min_log_id
+        }
+        visite_realisee = False
+        for rdv in rec.rendez_vous:
+            if rdv.type_rdv == TypeRdv.VISITE and rdv.statut_rdv == StatutRdv.REALISE:
+                if rec.nb_reouvertures > 0 and min_open_dt is not None:
+                    if rdv.date_debut >= min_open_dt:
+                        visite_realisee = True
+                        break
+                else:
+                    visite_realisee = True
+                    break
+
+        est_final = rec.statut_global in STATUTS_FINAUX
+        visite_passee = (
+            rec.statut_global == StatutDossier.VISITE_EFFECTUEE
+            or StatutDossier.VISITE_EFFECTUEE.value in hist_cycle
+            or visite_realisee
+        )
+        reparation_passee = (
+            rec.statut_global in (StatutDossier.REPARE, StatutDossier.RDV_LIVRAISON_PLANIFIE)
+            or StatutDossier.REPARE.value in hist_cycle
+        )
+        return {
+            "visite_passee": visite_passee,
+            "reparation_passee": reparation_passee,
+            "domicile_verrouille": est_final or (visite_passee and rec.id_agent_affecte is not None),
+            "domicile_rattrapage": (not est_final) and visite_passee and (rec.id_agent_affecte is None),
+            "atelier_verrouille": est_final or (reparation_passee and rec.id_agent_atelier is not None),
+            "atelier_rattrapage": (not est_final) and reparation_passee and (rec.id_agent_atelier is None),
+        }
+
+    def statut_verrou_techniciens(
+        self,
+        id_reclamation: int,
+        *,
+        reclamation: Optional[SAVReclamation] = None,
+    ) -> Dict[str, Any]:
+        """Contrôle sans écriture indiquant l'état de verrouillage ou de rattrapage unique des techniciens."""
+        if reclamation is not None:
+            rec = reclamation
+            st = self._etat_verrou_techniciens_from_rec(rec)
+        else:
+            rec = self.get_reclamation(id_reclamation)
+            if rec is None:
+                return {
+                    "domicile_verrouille": False,
+                    "domicile_rattrapage": False,
+                    "atelier_verrouille": False,
+                    "atelier_rattrapage": False,
+                    "motif_domicile": "",
+                    "motif_atelier": "",
+                }
+            with self._connection() as conn:
+                st = self._etat_verrou_techniciens_in_tx(conn, rec)
 
         if st["domicile_verrouille"]:
             motif_dom = (
@@ -4239,6 +4323,7 @@ class SAVDatabase:
             chauffeur=dr["chauffeur"] if "chauffeur" in dr.keys() else None,
             camion=dr["camion"] if "camion" in dr.keys() else None,
             canal_emission=CanalSaisie(dr["canal_emission"]),
+            cycle_reouverture=int(dr["cycle_reouverture"] or 0) if "cycle_reouverture" in dr.keys() else 0,
             row_version=dr["row_version"],
             lignes=lignes,
             reglements=regs,
@@ -4825,32 +4910,14 @@ class SAVDatabase:
         dossiers par statut, retards sur date prévisionnelle, répartition garantie/payant,
         CA SAV TTC vs coût pièces atelier (Decimal TND), taux de réouverture, absences client,
         top articles en panne et charge par technicien.
+        Regroupe les 13 requêtes dans un seul pipeline Hrana (`execute_batch`) sur poste distant.
         """
         today_str = date.today().isoformat()
-        with self._connection() as conn:
-            par_statut = {
-                r["statut_global"]: int(r["cnt"])
-                for r in conn.execute(
-                    "SELECT statut_global, COUNT(*) AS cnt FROM sav_reclamations GROUP BY statut_global"
-                ).fetchall()
-            }
-            total_dossiers = sum(par_statut.values())
-
-            par_mode = {
-                r["mode_intervention"]: int(r["cnt"])
-                for r in conn.execute(
-                    "SELECT mode_intervention, COUNT(*) AS cnt FROM sav_reclamations GROUP BY mode_intervention"
-                ).fetchall()
-            }
-
-            par_garantie = {
-                r["type_garantie_retenu"]: int(r["cnt"])
-                for r in conn.execute(
-                    "SELECT type_garantie_retenu, COUNT(*) AS cnt FROM sav_reclamation_lignes GROUP BY type_garantie_retenu"
-                ).fetchall()
-            }
-
-            retards_row = conn.execute(
+        stmts: List[Tuple[str, Tuple[Any, ...]]] = [
+            ("SELECT statut_global, COUNT(*) AS cnt FROM sav_reclamations GROUP BY statut_global", ()),
+            ("SELECT mode_intervention, COUNT(*) AS cnt FROM sav_reclamations GROUP BY mode_intervention", ()),
+            ("SELECT type_garantie_retenu, COUNT(*) AS cnt FROM sav_reclamation_lignes GROUP BY type_garantie_retenu", ()),
+            (
                 """
                 SELECT COUNT(DISTINCT d.id_reclamation) AS cnt
                 FROM sav_documents d
@@ -4861,82 +4928,83 @@ class SAVDatabase:
                   AND r.statut_global NOT IN ('CLOTURE_LIVRE', 'ANNULE')
                 """,
                 (today_str,),
-            ).fetchone()
-            nb_retards = int(retards_row["cnt"]) if retards_row else 0
-
-            reouv_row = conn.execute(
-                "SELECT COUNT(*) AS cnt FROM sav_reclamations WHERE nb_reouvertures > 0"
-            ).fetchone()
-            nb_reouverts = int(reouv_row["cnt"]) if reouv_row else 0
-
-            absences_row = conn.execute(
-                "SELECT COUNT(*) AS cnt FROM sav_rendez_vous WHERE statut_rdv = 'CLIENT_ABSENT'"
-            ).fetchone()
-            nb_absences = int(absences_row["cnt"]) if absences_row else 0
-
-            # CA SAV TTC & encaissements (Decimal exact RG-28)
-            doc_rows = conn.execute(
+            ),
+            ("SELECT COUNT(*) AS cnt FROM sav_reclamations WHERE nb_reouvertures > 0", ()),
+            ("SELECT COUNT(*) AS cnt FROM sav_rendez_vous WHERE statut_rdv = 'CLIENT_ABSENT'", ()),
+            (
                 """
                 SELECT montant_ttc FROM sav_documents
                 WHERE type_document IN ('DEVIS_SAV', 'BL_REPARATION')
                   AND statut_document NOT IN ('ANNULE', 'REFUSE', 'EXPIRE')
+                """,
+                (),
+            ),
+            ("SELECT montant FROM sav_reglements", ()),
+            ("SELECT quantite, cout_unitaire FROM sav_pieces_consommees", ()),
+            (
                 """
-            ).fetchall()
-            ca_sav_ttc = to_tnd(sum((to_tnd(r["montant_ttc"]) for r in doc_rows), ZERO_TND))
-
-            reg_rows = conn.execute("SELECT montant FROM sav_reglements").fetchall()
-            total_encaisse = to_tnd(sum((to_tnd(r["montant"]) for r in reg_rows), ZERO_TND))
-
-            # Coût pièces consommées atelier
-            pc_rows = conn.execute("SELECT quantite, cout_unitaire FROM sav_pieces_consommees").fetchall()
-            cout_pieces = to_tnd(
-                sum((to_tnd(to_decimal(r["quantite"], "0.001") * to_tnd(r["cout_unitaire"])) for r in pc_rows), ZERO_TND)
-            )
-
-            top_articles = [
-                {"designation": r["designation"], "nb": int(r["cnt"])}
-                for r in conn.execute(
-                    """
-                    SELECT designation, COUNT(*) AS cnt
-                    FROM sav_reclamation_lignes
-                    GROUP BY designation
-                    ORDER BY cnt DESC
-                    LIMIT 5
-                    """
-                ).fetchall()
-            ]
-
-            charge_agents = [
-                {"agent": r["nom_complet"], "dossiers_actifs": int(r["cnt"])}
-                for r in conn.execute(
-                    """
-                    SELECT a.nom_complet, COUNT(r.id_reclamation) AS cnt
-                    FROM sav_agents a
-                    LEFT JOIN sav_reclamations r
-                      ON r.id_agent_affecte = a.id_agent
-                     AND r.statut_global NOT IN ('CLOTURE_LIVRE', 'ANNULE')
-                    GROUP BY a.id_agent, a.nom_complet
-                    ORDER BY cnt DESC, a.nom_complet ASC
-                    """
-                ).fetchall()
-            ]
-
-            non_aff_row = conn.execute(
+                SELECT designation, COUNT(*) AS cnt
+                FROM sav_reclamation_lignes
+                GROUP BY designation
+                ORDER BY cnt DESC
+                LIMIT 5
+                """,
+                (),
+            ),
+            (
+                """
+                SELECT a.nom_complet, COUNT(r.id_reclamation) AS cnt
+                FROM sav_agents a
+                LEFT JOIN sav_reclamations r
+                  ON r.id_agent_affecte = a.id_agent
+                 AND r.statut_global NOT IN ('CLOTURE_LIVRE', 'ANNULE')
+                GROUP BY a.id_agent, a.nom_complet
+                ORDER BY cnt DESC, a.nom_complet ASC
+                """,
+                (),
+            ),
+            (
                 """
                 SELECT COUNT(*) AS cnt
                 FROM sav_reclamations
                 WHERE id_agent_affecte IS NULL
                   AND statut_global NOT IN ('CLOTURE_LIVRE', 'ANNULE')
-                """
-            ).fetchone()
-            nb_non_affectes = int(non_aff_row["cnt"]) if non_aff_row else 0
-            if nb_non_affectes > 0:
-                charge_agents.append({"agent": "Non affecté", "dossiers_actifs": nb_non_affectes})
+                """,
+                (),
+            ),
+            ("SELECT COUNT(*) AS cnt FROM sav_reclamations WHERE statut_global NOT IN ('CLOTURE_LIVRE', 'ANNULE')", ()),
+        ]
+        with self._connection() as conn:
+            if hasattr(conn, "execute_batch"):
+                curs = conn.execute_batch(stmts)
+                all_rows = [cur.fetchall() for cur in curs]
+            else:
+                all_rows = [conn.execute(sql, params).fetchall() for sql, params in stmts]
 
-            actifs_row = conn.execute(
-                "SELECT COUNT(*) AS cnt FROM sav_reclamations WHERE statut_global NOT IN ('CLOTURE_LIVRE', 'ANNULE')"
-            ).fetchone()
-            total_actifs = int(actifs_row["cnt"]) if actifs_row else 0
+        par_statut = {r["statut_global"]: int(r["cnt"]) for r in all_rows[0]}
+        total_dossiers = sum(par_statut.values())
+        par_mode = {r["mode_intervention"]: int(r["cnt"]) for r in all_rows[1]}
+        par_garantie = {r["type_garantie_retenu"]: int(r["cnt"]) for r in all_rows[2]}
+        retards_row = all_rows[3][0] if all_rows[3] else None
+        nb_retards = int(retards_row["cnt"]) if retards_row else 0
+        reouv_row = all_rows[4][0] if all_rows[4] else None
+        nb_reouverts = int(reouv_row["cnt"]) if reouv_row else 0
+        absences_row = all_rows[5][0] if all_rows[5] else None
+        nb_absences = int(absences_row["cnt"]) if absences_row else 0
+
+        ca_sav_ttc = to_tnd(sum((to_tnd(r["montant_ttc"]) for r in all_rows[6]), ZERO_TND))
+        total_encaisse = to_tnd(sum((to_tnd(r["montant"]) for r in all_rows[7]), ZERO_TND))
+        cout_pieces = to_tnd(
+            sum((to_tnd(to_decimal(r["quantite"], "0.001") * to_tnd(r["cout_unitaire"])) for r in all_rows[8]), ZERO_TND)
+        )
+        top_articles = [{"designation": r["designation"], "nb": int(r["cnt"])} for r in all_rows[9]]
+        charge_agents = [{"agent": r["nom_complet"], "dossiers_actifs": int(r["cnt"])} for r in all_rows[10]]
+        non_aff_row = all_rows[11][0] if all_rows[11] else None
+        nb_non_affectes = int(non_aff_row["cnt"]) if non_aff_row else 0
+        if nb_non_affectes > 0:
+            charge_agents.append({"agent": "Non affecté", "dossiers_actifs": nb_non_affectes})
+        actifs_row = all_rows[12][0] if all_rows[12] else None
+        total_actifs = int(actifs_row["cnt"]) if actifs_row else 0
 
         taux_reouverture_pct = (
             to_decimal(Decimal(nb_reouverts * 100) / Decimal(total_dossiers), "0.01")
@@ -5193,11 +5261,16 @@ class SAVDatabase:
 
     def est_parcours_simplifie(self) -> bool:
         """Indique si le mode « Parcours SAV simplifié » est activé dans `sav_parametres`."""
+        cached = self._cache_get("parcours_simplifie")
+        if cached is not None:
+            return bool(cached)
         with self._connection() as conn:
             row = conn.execute(
                 "SELECT valeur FROM sav_parametres WHERE cle = 'workflow_parcours_simplifie'"
             ).fetchone()
-        return bool(row and str(row["valeur"]).strip().lower() in ("1", "true", "oui", "yes"))
+        res = bool(row and str(row["valeur"]).strip().lower() in ("1", "true", "oui", "yes"))
+        self._cache_set("parcours_simplifie", res, ttl=120.0)
+        return res
 
     def set_parcours_simplifie(self, actif: bool) -> bool:
         """Active ou désactive le mode « Parcours SAV simplifié » dans `sav_parametres`."""
@@ -5209,6 +5282,7 @@ class SAVDatabase:
                 "ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
                 (val,),
             )
+        self.invalider_cache_referentiels("parcours_simplifie")
         return actif
 
     def get_config_alertes(self) -> Dict[str, Any]:

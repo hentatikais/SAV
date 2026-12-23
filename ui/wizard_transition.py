@@ -59,6 +59,7 @@ from models import (
     SAVReclamation,
     SAVRendezVous,
     SAVUtilisateur,
+    STATUTS_DOCUMENT_INACTIFS,
     STATUTS_FINAUX,
     STATUTS_MASQUES_PARCOURS_SIMPLIFIE,
     StatutDocument,
@@ -69,6 +70,7 @@ from models import (
     TypeLigne,
     TypeRdv,
     format_tnd,
+    verifier_creation_document,
 )
 from sav_database import OptimisticLockError, SAVDatabase, ScheduleConflictError, WorkflowError
 from sav_security import utilisateur_a_permission, verifier_permission
@@ -136,7 +138,7 @@ class DialogRegularisationSAV(QDialog):
         self.resize(640, 600)
 
         locks = (
-            db.statut_verrou_techniciens(reclamation.id_reclamation)
+            db.statut_verrou_techniciens(reclamation.id_reclamation, reclamation=reclamation)
             if reclamation.id_reclamation is not None
             else {
                 "domicile_verrouille": False,
@@ -955,7 +957,7 @@ class WizardTransitionStatut(QWizard):
     def _refresh_agents_lock_state(self, reload_combos: bool = False) -> None:
         """Verrouille la modification du technicien domicile après son passage et du technicien usine après réparation (avec rattrapage unique si champ resté vide)."""
         if self.reclamation.id_reclamation is not None:
-            locks = self.db.statut_verrou_techniciens(self.reclamation.id_reclamation)
+            locks = self.db.statut_verrou_techniciens(self.reclamation.id_reclamation, reclamation=self.reclamation)
         else:
             locks = {
                 "domicile_verrouille": False,
@@ -1077,11 +1079,7 @@ class WizardTransitionStatut(QWizard):
         self.cmb_cible.clear()
         cur = self.reclamation.statut_global
         est_payant = self.reclamation.contient_lignes_payantes
-        deja_br_actif = (
-            self.db.get_document_actif(self.reclamation.id_reclamation, TypeDocument.BON_RETOUR) is not None
-            if self.reclamation.id_reclamation is not None
-            else False
-        )
+        deja_br_actif = self._doc_actif_local(TypeDocument.BON_RETOUR) is not None
         filtrer_simplifie = self._parcours_simplifie and cur not in (
             StatutDossier.EN_DIAGNOSTIC,
             StatutDossier.EN_REPARATION,
@@ -1174,10 +1172,54 @@ class WizardTransitionStatut(QWizard):
                 self.cmb_visite_issue.setCurrentIndex(idx)
         self.cmb_visite_issue.blockSignals(False)
 
+    def _doc_actif_local(self, doc_type: TypeDocument) -> Optional[SAVDocument]:
+        """Résout le document actif du cycle courant depuis `self.reclamation.documents` (0 RTT réseau)."""
+        cycle = self.reclamation.nb_reouvertures
+        cands = [
+            d
+            for d in self.reclamation.documents
+            if d.type_document == doc_type
+            and d.cycle_reouverture == cycle
+            and d.statut_document not in STATUTS_DOCUMENT_INACTIFS
+        ]
+        if not cands:
+            return None
+        return max(cands, key=lambda d: d.id_document or 0)
+
+    def _dernier_doc_historique_local(self, doc_type: TypeDocument) -> Optional[SAVDocument]:
+        """Résout le dernier document non annulé (tous cycles) depuis `self.reclamation.documents` (0 RTT)."""
+        cands = [
+            d
+            for d in self.reclamation.documents
+            if d.type_document == doc_type and d.statut_document not in STATUTS_DOCUMENT_INACTIFS
+        ]
+        if not cands:
+            return None
+        return max(cands, key=lambda d: d.id_document or 0)
+
+    def _peut_creer_doc_local(self, doc_type: TypeDocument) -> tuple[bool, str]:
+        """Contrôle pré-vol UI 100 % en mémoire depuis `self.reclamation` (0 RTT réseau)."""
+        cycle = self.reclamation.nb_reouvertures
+        actifs = [
+            d
+            for d in self.reclamation.documents
+            if d.type_document == doc_type
+            and d.cycle_reouverture == cycle
+            and d.statut_document not in STATUTS_DOCUMENT_INACTIFS
+        ]
+        actifs.sort(key=lambda d: d.id_document or 0)
+        return verifier_creation_document(
+            doc_type,
+            self.reclamation.statut_global,
+            nb_documents_actifs=len(actifs),
+            numero_actif=actifs[0].numero_document if actifs else None,
+            dossier_payant=self.reclamation.contient_lignes_payantes,
+        )
+
     def _get_devis_actif(self) -> Optional[SAVDocument]:
         if self.reclamation.id_reclamation is None:
             return None
-        return self.db.get_document_actif(self.reclamation.id_reclamation, TypeDocument.DEVIS_SAV)
+        return self._doc_actif_local(TypeDocument.DEVIS_SAV)
 
     def _refresh_devis_ui(self) -> None:
         """Synchronise le bouton Devis, le badge garantie, le panneau Devis & Accord et le verrou RG-30."""
@@ -1212,7 +1254,7 @@ class WizardTransitionStatut(QWizard):
                 )
             else:
                 ok_dev, msg_dev = (
-                    self.db.peut_creer_document(self.reclamation.id_reclamation, TypeDocument.DEVIS_SAV)
+                    self._peut_creer_doc_local(TypeDocument.DEVIS_SAV)
                     if self.reclamation.id_reclamation is not None
                     else (False, "Dossier non enregistré.")
                 )
@@ -1627,16 +1669,16 @@ class WizardTransitionStatut(QWizard):
         for btn, doc_type, lbl_create, lbl_reprint in config:
             if btn is None:
                 continue
-            doc_actif = self.db.get_document_actif(id_rec, doc_type)
+            doc_actif = self._doc_actif_local(doc_type)
             if doc_actif is None and doc_type == TypeDocument.BON_RETOUR:
-                doc_actif = self.db.get_dernier_document_historique(id_rec, doc_type)
+                doc_actif = self._dernier_doc_historique_local(doc_type)
             if doc_actif is not None:
                 btn.setText(f"{lbl_reprint} ({doc_actif.numero_document})")
                 btn.setEnabled(True)
                 btn.setToolTip(f"Réimprimer le document existant {doc_actif.numero_document} (sans créer de doublon).")
             else:
                 btn.setText(lbl_create)
-                ok, msg = self.db.peut_creer_document(id_rec, doc_type)
+                ok, msg = self._peut_creer_doc_local(doc_type)
                 btn.setEnabled(ok)
                 btn.setToolTip(msg)
 
