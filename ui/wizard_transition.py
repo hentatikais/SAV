@@ -152,6 +152,7 @@ class DialogRegularisationSAV(QDialog):
             (
                 utilisateur_a_permission(user, "remise:derogation")
                 or utilisateur_a_permission(user, "reclamation:reouvrir")
+                or utilisateur_a_permission(user, "reclamation:annuler")
             )
             if user is not None
             else (role in ROLES_DEROGATION)
@@ -336,7 +337,11 @@ class DialogRegularisationSAV(QDialog):
         # 4. Motif de régularisation
         f_m = QFormLayout()
         self.txt_motif = QLineEdit()
-        self.txt_motif.setPlaceholderText("Motif (obligatoire en cas de déblocage d'un champ verrouillé)")
+        self.txt_motif.setPlaceholderText(
+            "Motif obligatoire (dossier déjà clôturé/livré — ex : erreur chauffeur/camion BL-SAV-)"
+            if reclamation.statut_global == StatutDossier.CLOTURE_LIVRE
+            else "Motif (obligatoire en cas de déblocage d'un champ verrouillé)"
+        )
         f_m.addRow("Motif :", self.txt_motif)
         lay.addLayout(f_m)
 
@@ -422,6 +427,15 @@ class DialogRegularisationSAV(QDialog):
             self.accept()
         except (OptimisticLockError, WorkflowError, ValueError) as exc:
             QMessageBox.warning(self, "Régularisation refusée", str(exc))
+
+
+class _DialogClotureRapideBL(QDialog):
+    """Dialogue de confirmation et saisie Chauffeur / Camion pour la clôture rapide."""
+
+    cmb_chauffeur: QComboBox
+    cmb_camion: QComboBox
+    txt_motif_derog: QLineEdit
+    txt_comment: QLineEdit
 
 
 class WizardTransitionStatut(QWizard):
@@ -551,9 +565,24 @@ class WizardTransitionStatut(QWizard):
         self.btn_regulariser = QPushButton("✎ Compléter / Régulariser")
         self.btn_regulariser.setProperty("secondary", True)
         self.btn_regulariser.clicked.connect(self._open_regularisation)
-        if self.reclamation.statut_global in STATUTS_FINAUX:
+        peut_reg_cloture = (
+            self._has_perm("reclamation:reouvrir")
+            or self._has_perm("reclamation:annuler")
+            or self._has_perm("remise:derogation")
+            or self.role in ROLES_DEROGATION
+        )
+        if self.reclamation.statut_global == StatutDossier.ANNULE:
             self.btn_regulariser.setEnabled(False)
-            self.btn_regulariser.setToolTip("Dossier clôturé ou annulé : rouvrez le dossier (RG-24) avant régularisation.")
+            self.btn_regulariser.setToolTip("Impossible de régulariser un dossier annulé.")
+        elif self.reclamation.statut_global == StatutDossier.CLOTURE_LIVRE and not peut_reg_cloture:
+            self.btn_regulariser.setEnabled(False)
+            self.btn_regulariser.setToolTip(
+                "Seul un Responsable SAV ou Administrateur peut régulariser un dossier déjà clôturé/livré."
+            )
+        elif self.reclamation.statut_global == StatutDossier.CLOTURE_LIVRE:
+            self.btn_regulariser.setToolTip(
+                "Régulariser / corriger le dossier livré (chauffeur, camion BL-SAV-, remarques — motif obligatoire)."
+            )
         hl_ops1.addWidget(self.btn_regulariser)
 
         self.btn_cloture_rapide = QPushButton("⚡ Clôturer & BL-SAV-")
@@ -636,6 +665,16 @@ class WizardTransitionStatut(QWizard):
         f_rdv.addRow("", self.chk_print_fiche_visite)
         f_rdv.addRow("Début :", self.dt_rdv_debut)
         f_rdv.addRow("Fin :", self.dt_rdv_fin)
+        self.txt_liv_rdv_chauffeur = self._make_chauffeur_combo()
+        self.txt_liv_rdv_camion = self._make_camion_combo()
+        self.w_liv_rdv_transport = QWidget()
+        hl_liv_tr = self._make_transport_row(self.txt_liv_rdv_chauffeur, self.txt_liv_rdv_camion)
+        hl_liv_tr.setContentsMargins(0, 0, 0, 0)
+        self.w_liv_rdv_transport.setLayout(hl_liv_tr)
+        self.lbl_liv_rdv_transport = QLabel("Chauffeur / Camion (Livraison) :")
+        f_rdv.addRow(self.lbl_liv_rdv_transport, self.w_liv_rdv_transport)
+        self.lbl_liv_rdv_transport.setVisible(False)
+        self.w_liv_rdv_transport.setVisible(False)
         lay.addWidget(self.grp_rdv)
 
         # Panneau contextuel Issue immédiate de la visite client (avant fermeture du Wizard)
@@ -727,10 +766,12 @@ class WizardTransitionStatut(QWizard):
         self.chk_emit_bl = QCheckBox("Émettre & ouvrir l'aperçu PDF du Bon de Livraison (BL-SAV-)")
         self.chk_emit_bl.setChecked(True)
         vl_cl.addWidget(self.chk_emit_bl)
+        vl_cl.addWidget(QLabel("Chauffeur / Camion (BL-SAV-) :"))
         self.txt_bl_chauffeur = self._make_chauffeur_combo()
         self.txt_bl_camion = self._make_camion_combo()
         hl_tr_bl = self._make_transport_row(self.txt_bl_chauffeur, self.txt_bl_camion)
         vl_cl.addLayout(hl_tr_bl)
+        self._prefill_livraison_transport()
         lay.addWidget(self.grp_cloture)
 
         # Motif & Commentaire
@@ -768,11 +809,46 @@ class WizardTransitionStatut(QWizard):
                 return ag.nom_complet
         return ""
 
+    def _set_transport_combo_value(self, cmb: QComboBox, value: Optional[str]) -> None:
+        val = (value or "").strip()
+        if not val:
+            return
+        idx = cmb.findText(val)
+        if idx >= 0:
+            cmb.setCurrentIndex(idx)
+        else:
+            cmb.addItem(val)
+            cmb.setCurrentIndex(cmb.count() - 1)
+            cmb.setCurrentText(val)
+
+    def _prefill_livraison_transport(self) -> None:
+        rdvs = list(self.reclamation.rendez_vous or [])
+        chauffeur = ""
+        camion = ""
+        for wanted_type in (TypeRdv.LIVRAISON, TypeRdv.ENLEVEMENT):
+            for rdv in reversed(rdvs):
+                if rdv.type_rdv != wanted_type:
+                    continue
+                if not chauffeur and rdv.chauffeur:
+                    chauffeur = rdv.chauffeur.strip()
+                if not camion and rdv.camion:
+                    camion = rdv.camion.strip()
+                if chauffeur and camion:
+                    break
+            if chauffeur and camion:
+                break
+        if chauffeur:
+            self._set_transport_combo_value(self.txt_liv_rdv_chauffeur, chauffeur)
+            self._set_transport_combo_value(self.txt_bl_chauffeur, chauffeur)
+        if camion:
+            self._set_transport_combo_value(self.txt_liv_rdv_camion, camion)
+            self._set_transport_combo_value(self.txt_bl_camion, camion)
+
     def _sync_chauffeur_from_domicile_tech(self) -> None:
         nom = self._nom_agent_domicile_selectionne()
         if not nom:
             return
-        for attr in ("txt_be_chauffeur", "txt_br_chauffeur", "txt_bl_chauffeur"):
+        for attr in ("txt_be_chauffeur", "txt_br_chauffeur", "txt_liv_rdv_chauffeur", "txt_bl_chauffeur"):
             cmb: Optional[QComboBox] = getattr(self, attr, None)
             if cmb is None:
                 continue
@@ -857,7 +933,7 @@ class WizardTransitionStatut(QWizard):
         if dlg.exec() != QDialog.DialogCode.Accepted or not dlg.chauffeur_nom:
             return
         nom_clean = dlg.chauffeur_nom
-        for attr in ("txt_be_chauffeur", "txt_br_chauffeur", "txt_bl_chauffeur"):
+        for attr in ("txt_be_chauffeur", "txt_br_chauffeur", "txt_liv_rdv_chauffeur", "txt_bl_chauffeur"):
             cmb: Optional[QComboBox] = getattr(self, attr, None)
             if cmb is not None and cmb.findText(nom_clean) < 0:
                 cmb.addItem(nom_clean)
@@ -870,7 +946,7 @@ class WizardTransitionStatut(QWizard):
         if dlg.exec() != QDialog.DialogCode.Accepted or not dlg.camion_label:
             return
         mat_clean = dlg.camion_label
-        for attr in ("txt_be_camion", "txt_br_camion", "txt_bl_camion"):
+        for attr in ("txt_be_camion", "txt_br_camion", "txt_liv_rdv_camion", "txt_bl_camion"):
             cmb: Optional[QComboBox] = getattr(self, attr, None)
             if cmb is not None and cmb.findText(mat_clean) < 0:
                 cmb.addItem(mat_clean)
@@ -990,7 +1066,7 @@ class WizardTransitionStatut(QWizard):
         else:
             self._reload_agents_combo(select_id=ag.id_agent)
         if dlg.chauffeur_ajoute:
-            for attr in ("txt_be_chauffeur", "txt_br_chauffeur", "txt_bl_chauffeur"):
+            for attr in ("txt_be_chauffeur", "txt_br_chauffeur", "txt_liv_rdv_chauffeur", "txt_bl_chauffeur"):
                 cmb: Optional[QComboBox] = getattr(self, attr, None)
                 if cmb is not None and cmb.findText(dlg.chauffeur_ajoute) < 0:
                     cmb.addItem(dlg.chauffeur_ajoute)
@@ -1270,6 +1346,81 @@ class WizardTransitionStatut(QWizard):
             self._refresh_pdf_buttons_state()
             self._sync_chauffeur_from_domicile_tech()
 
+    def _creer_dialogue_cloture_rapide(self, ok_rem: bool, msg_rem: str) -> _DialogClotureRapideBL:
+        dlg = _DialogClotureRapideBL(self)
+        dlg.setWindowTitle("Clôture rapide 1-clic")
+        dlg.setMinimumWidth(520)
+        lay = QVBoxLayout(dlg)
+
+        lbl_msg = QLabel(
+            f"Clôturer immédiatement le dossier {self.reclamation.numero_dossier} "
+            f"(statut actuel : {self.reclamation.statut_global.value}) et générer le Bon de Livraison BL-SAV- ?"
+        )
+        lbl_msg.setWordWrap(True)
+        lay.addWidget(lbl_msg)
+
+        if not ok_rem and msg_rem:
+            lbl_rg30 = QLabel(msg_rem)
+            lbl_rg30.setWordWrap(True)
+            lbl_rg30.setStyleSheet(
+                "color: #991b1b; background: #fee2e2; border: 1px solid #fca5a5; "
+                "border-radius: 6px; padding: 8px; font-weight: bold;"
+            )
+            lay.addWidget(lbl_rg30)
+
+        form = QFormLayout()
+        cmb_ch = self._make_chauffeur_combo()
+        cmb_cm = self._make_camion_combo()
+        hl_tr = self._make_transport_row(cmb_ch, cmb_cm)
+        init_ch = self.txt_bl_chauffeur.currentText().strip() or self.txt_liv_rdv_chauffeur.currentText().strip()
+        init_cm = self.txt_bl_camion.currentText().strip() or self.txt_liv_rdv_camion.currentText().strip()
+        if init_ch:
+            self._set_transport_combo_value(cmb_ch, init_ch)
+        if init_cm:
+            self._set_transport_combo_value(cmb_cm, init_cm)
+        w_tr = QWidget()
+        hl_tr.setContentsMargins(0, 0, 0, 0)
+        w_tr.setLayout(hl_tr)
+        form.addRow("Chauffeur / Camion (BL-SAV-) :", w_tr)
+
+        txt_motif_derog = QLineEdit()
+        if not ok_rem:
+            txt_motif_derog.setPlaceholderText("Saisissez un motif écrit pour forcer la clôture rapide")
+            form.addRow("Motif de dérogation (RG-30) :", txt_motif_derog)
+
+        txt_comm = QLineEdit(self.txt_comment.toPlainText().strip())
+        txt_comm.setPlaceholderText("Clôture rapide 1-clic")
+        form.addRow("Commentaire :", txt_comm)
+        lay.addLayout(form)
+
+        btns = QHBoxLayout()
+        btns.addStretch()
+        btn_cancel = QPushButton("Annuler")
+        btn_cancel.setProperty("secondary", True)
+        btn_cancel.clicked.connect(dlg.reject)
+        btn_ok = QPushButton("⚡ Clôturer & BL-SAV-")
+
+        def _valider() -> None:
+            if not ok_rem and not txt_motif_derog.text().strip():
+                QMessageBox.warning(
+                    dlg,
+                    "Dérogation de remise (RG-30)",
+                    "Un motif écrit est obligatoire pour forcer la clôture rapide.",
+                )
+                return
+            dlg.accept()
+
+        btn_ok.clicked.connect(_valider)
+        btns.addWidget(btn_cancel)
+        btns.addWidget(btn_ok)
+        lay.addLayout(btns)
+
+        dlg.cmb_chauffeur = cmb_ch
+        dlg.cmb_camion = cmb_cm
+        dlg.txt_motif_derog = txt_motif_derog
+        dlg.txt_comment = txt_comm
+        return dlg
+
     def _executer_cloture_rapide(self) -> None:
         """Clôture rapide en 1 clic depuis le wizard (Option C) avec respect strict du verrou RG-30."""
         if self.reclamation.id_reclamation is None or self.reclamation.statut_global in STATUTS_FINAUX:
@@ -1282,28 +1433,21 @@ class WizardTransitionStatut(QWizard):
             if not peut_derog:
                 QMessageBox.warning(self, "Verrou de règlement (RG-30)", msg_rem)
                 return
-            motif_txt, ok_in = QInputDialog.getText(
-                self,
-                "Dérogation de remise (RG-30)",
-                f"{msg_rem}\n\nSaisissez un motif écrit pour forcer la clôture rapide :",
-            )
-            if not ok_in or not motif_txt.strip():
-                return
             derog = True
-            motif_derog = motif_txt.strip()
-        else:
-            rep = QMessageBox.question(
-                self,
-                "Clôture rapide 1-clic",
-                f"Clôturer immédiatement le dossier {self.reclamation.numero_dossier} "
-                f"(statut actuel : {self.reclamation.statut_global.value}) et générer le Bon de Livraison BL-SAV- ?",
-            )
-            if rep != QMessageBox.StandardButton.Yes:
-                return
 
-        ch = self.txt_bl_chauffeur.currentText().strip() or None
-        cm = self.txt_bl_camion.currentText().strip() or None
-        comm = self.txt_comment.toPlainText().strip() or "Clôture rapide 1-clic"
+        dlg = self._creer_dialogue_cloture_rapide(ok_rem=ok_rem, msg_rem=msg_rem)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        ch = dlg.cmb_chauffeur.currentText().strip() or None
+        cm = dlg.cmb_camion.currentText().strip() or None
+        if ch:
+            self._set_transport_combo_value(self.txt_bl_chauffeur, ch)
+        if cm:
+            self._set_transport_combo_value(self.txt_bl_camion, cm)
+        if not ok_rem:
+            motif_derog = dlg.txt_motif_derog.text().strip() or None
+        comm = dlg.txt_comment.text().strip() or self.txt_comment.toPlainText().strip() or "Clôture rapide 1-clic"
         try:
             rec_maj, doc_bl = self.db.cloturer_rapide(
                 self.reclamation.id_reclamation,
@@ -1714,9 +1858,12 @@ class WizardTransitionStatut(QWizard):
             )
         )
         self.grp_devis.setVisible(show_devis_panel)
+        is_rdv_liv = eff_st == StatutDossier.RDV_LIVRAISON_PLANIFIE
         self.grp_rdv.setVisible(
             eff_st in (StatutDossier.RDV_VISITE_PLANIFIE, StatutDossier.ENLEVEMENT_PLANIFIE, StatutDossier.RDV_LIVRAISON_PLANIFIE)
         )
+        self.lbl_liv_rdv_transport.setVisible(is_rdv_liv)
+        self.w_liv_rdv_transport.setVisible(is_rdv_liv)
         if self.grp_rdv.isVisible():
             self._ajuster_creneau_libre()
         self.chk_print_fiche_visite.setVisible(eff_st == StatutDossier.RDV_VISITE_PLANIFIE)
@@ -1771,6 +1918,10 @@ class WizardTransitionStatut(QWizard):
             deb = self.dt_rdv_debut.dateTime().toString("dd/MM/yyyy HH:mm")
             fin = self.dt_rdv_fin.dateTime().toString("HH:mm")
             lines.append(f"Créneau planifié : {deb} → {fin}")
+            if self.w_liv_rdv_transport.isVisibleTo(self.grp_rdv):
+                ch_liv = self.txt_liv_rdv_chauffeur.currentText().strip() or "Non saisi"
+                cm_liv = self.txt_liv_rdv_camion.currentText().strip() or "Non saisi"
+                lines.append(f"Livraison : Chauffeur {ch_liv} | Camion {cm_liv}")
         if self.reclamation.statut_global == StatutDossier.ATTENTE_ACCORD_DEVIS:
             dev_actif = self._get_devis_actif()
             if st in (StatutDossier.EN_REPARATION, StatutDossier.ENLEVEMENT_PLANIFIE, StatutDossier.BON_RETOUR_EMIS) and dev_actif is not None:
@@ -1896,6 +2047,16 @@ class WizardTransitionStatut(QWizard):
                     StatutDossier.ENLEVEMENT_PLANIFIE: TypeRdv.ENLEVEMENT,
                     StatutDossier.RDV_LIVRAISON_PLANIFIE: TypeRdv.LIVRAISON,
                 }[eff_st]
+                ch_rdv = (
+                    self.txt_liv_rdv_chauffeur.currentText().strip() or None
+                    if type_rdv == TypeRdv.LIVRAISON
+                    else None
+                )
+                cm_rdv = (
+                    self.txt_liv_rdv_camion.currentText().strip() or None
+                    if type_rdv == TypeRdv.LIVRAISON
+                    else None
+                )
                 self.db.planifier_rdv(
                     SAVRendezVous(
                         id_reclamation=id_rec,
@@ -1904,6 +2065,8 @@ class WizardTransitionStatut(QWizard):
                         date_fin=datetime.fromtimestamp(self.dt_rdv_fin.dateTime().toSecsSinceEpoch()),
                         id_agent=id_agent_rdv,
                         adresse=self.reclamation.adresse_intervention or self.reclamation.client.adresse,
+                        chauffeur=ch_rdv,
+                        camion=cm_rdv,
                     ),
                     auto_decaler_conflit=True,
                 )

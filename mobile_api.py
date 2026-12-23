@@ -323,6 +323,14 @@ def _serialize_reclamation_detail(rec: SAVReclamation) -> Dict[str, Any]:
         "date_livraison_prevue": (
             rdv_liv.date_debut.isoformat(timespec="minutes") if rdv_liv and rdv_liv.date_debut else None
         ),
+        "chauffeur_prevu": (
+            (rdv_liv.chauffeur if rdv_liv and rdv_liv.chauffeur else None)
+            or (rdv_enlev.chauffeur if rdv_enlev and rdv_enlev.chauffeur else None)
+        ),
+        "camion_prevu": (
+            (rdv_liv.camion if rdv_liv and rdv_liv.camion else None)
+            or (rdv_enlev.camion if rdv_enlev and rdv_enlev.camion else None)
+        ),
         "finances": _resume_financier(rec),
         "transitions_rapides_atelier": _transitions_rapides_atelier(rec),
         "constats_rapides": list(rdv_vis.constats_rapides) if rdv_vis else [],
@@ -1349,7 +1357,7 @@ def create_mobile_app(
 
         pdf_file: Optional[Path] = None
         if doc.chemin_pdf:
-            raw_pdf = str(doc.chemin_pdf).strip()
+            raw_pdf = doc.chemin_pdf.strip()
             cand = Path(raw_pdf)
             norm_name = Path(raw_pdf.replace("\\", "/")).name
             if cand.is_file():

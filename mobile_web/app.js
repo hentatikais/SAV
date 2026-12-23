@@ -1182,6 +1182,19 @@ function openChauffeurMissionScreen(detail) {
   $("mission-derog-wrap").classList.toggle("hidden", !(blockedRG30 && canDerog));
   $("btn-confirm-livraison").disabled = Boolean(blockedRG30 && !canDerog);
 
+  const setSelectVal = (sel, val) => {
+    if (!sel || !val) return;
+    if (!Array.from(sel.options).some((o) => o.value === val)) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = val;
+      sel.appendChild(opt);
+    }
+    sel.value = val;
+  };
+  if (detail.chauffeur_prevu) setSelectVal($("sel-mission-chauffeur"), detail.chauffeur_prevu);
+  if (detail.camion_prevu) setSelectVal($("sel-mission-camion"), detail.camion_prevu);
+
   showScreen("screen-mission");
 }
 

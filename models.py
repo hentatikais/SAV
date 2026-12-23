@@ -732,6 +732,8 @@ class SAVRendezVous:
     chemin_audio_cr: Optional[str] = None
     signature_client_chemin: Optional[str] = None
     canal_saisie: CanalSaisie = CanalSaisie.DESKTOP
+    chauffeur: Optional[str] = None
+    camion: Optional[str] = None
 
     def __post_init__(self) -> None:
         if isinstance(self.canal_saisie, str) and not isinstance(self.canal_saisie, CanalSaisie):

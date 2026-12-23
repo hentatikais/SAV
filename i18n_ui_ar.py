@@ -102,6 +102,16 @@ UI_FR_TO_AR: Dict[str, str] = {
     "Votre profil n'a pas la permission de gérer les devis (document:devis).": "صلاحيات حسابك لا تسمح بإدارة عروض الأسعار (document:devis).",
     "Refus du devis": "رفض عرض السعر",
     "Dérogation de remise (RG-30)": "استثناء التسليم دون خلاص (RG-30)",
+    "Clôture rapide 1-clic": "إغلاق سريع بنقرة واحدة",
+    "Motif de dérogation (RG-30) :": "سبب الاستثناء (RG-30) :",
+    "Saisissez un motif écrit pour forcer la clôture rapide": "أدخل سبباً مكتوباً لتأكيد الإغلاق السريع",
+    "Un motif écrit est obligatoire pour forcer la clôture rapide.": "السبب المكتوب إجباري لتأكيد الإغلاق السريع.",
+    "Chauffeur / Camion (Livraison) :": "السائق / الشاحنة (التسليم) :",
+    "Chauffeur / Camion (BL-SAV-) :": "السائق / الشاحنة (BL-SAV-) :",
+    "Impossible de régulariser un dossier annulé.": "لا يمكن تسوية ملف ملغى.",
+    "Seul un Responsable SAV ou Administrateur peut régulariser un dossier déjà clôturé/livré.": "يُسمح فقط لمسؤول الصيانة أو مدير النظام بتعديل ملف مغلق/مسلّم.",
+    "Régulariser / corriger le dossier livré (chauffeur, camion BL-SAV-, remarques — motif obligatoire).": "تصحيح بيانات الملف المسلّم (السائق، الشاحنة على BL-SAV-، الملاحظات — السبب إجباري).",
+    "Motif obligatoire (dossier déjà clôturé/livré — ex : erreur chauffeur/camion BL-SAV-)": "السبب إجباري (ملف مغلق/مسلّم — مثال: خطأ في السائق أو الشاحنة)",
     "Enregistrer": "حفظ",
     "Enregistrer & Connecter": "حفظ واتصال",
     "Retirer": "حذف",
@@ -1417,6 +1427,10 @@ DYNAMIC_REGEX_AR: List[Tuple[str, str]] = [
     (
         r"^Affectez un technicien visite à domicile avant de valider le passage en (.+)\.$",
         r"يرجى تعيين فني زيارة منزلية قبل تأكيد الانتقال إلى \1.",
+    ),
+    (
+        r"^Livraison : Chauffeur (.+?) \| Camion (.+)$",
+        r"التسليم: السائق \1 | الشاحنة \2",
     ),
 ]
 

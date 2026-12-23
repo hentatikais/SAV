@@ -582,6 +582,10 @@ class SAVDatabase:
             rdv_cols = {r["name"] for r in conn.execute("PRAGMA table_info(sav_rendez_vous)").fetchall()}
             if "date_passage_reelle" not in rdv_cols:
                 conn.execute("ALTER TABLE sav_rendez_vous ADD COLUMN date_passage_reelle TEXT")
+            if "chauffeur" not in rdv_cols:
+                conn.execute("ALTER TABLE sav_rendez_vous ADD COLUMN chauffeur TEXT")
+            if "camion" not in rdv_cols:
+                conn.execute("ALTER TABLE sav_rendez_vous ADD COLUMN camion TEXT")
             chf_cols = {r["name"] for r in conn.execute("PRAGMA table_info(sav_chauffeurs)").fetchall()}
             if "id_camion_defaut" not in chf_cols:
                 conn.execute("ALTER TABLE sav_chauffeurs ADD COLUMN id_camion_defaut INTEGER REFERENCES sav_camions(id_camion)")
@@ -2563,6 +2567,8 @@ class SAVDatabase:
                 chemin_audio_cr=rr["chemin_audio_cr"],
                 signature_client_chemin=rr["signature_client_chemin"],
                 canal_saisie=CanalSaisie(rr["canal_saisie"]),
+                chauffeur=rr["chauffeur"] if "chauffeur" in rr.keys() else None,
+                camion=rr["camion"] if "camion" in rr.keys() else None,
             )
             setattr(
                 rdv_obj,
@@ -3588,9 +3594,9 @@ class SAVDatabase:
         rec = self.get_reclamation(id_reclamation)
         if rec is None:
             raise WorkflowError(f"Dossier SAV introuvable : {id_reclamation}")
-        if rec.statut_global in STATUTS_FINAUX:
+        if rec.statut_global == StatutDossier.ANNULE:
             raise WorkflowError(
-                f"Impossible de régulariser un dossier {rec.statut_global.value} : rouvrez-le d'abord (RG-24)."
+                f"Impossible de régulariser un dossier {rec.statut_global.value} (annulé)."
             )
         if rec.row_version != row_version:
             raise OptimisticLockError(
@@ -3611,10 +3617,20 @@ class SAVDatabase:
                 (
                     utilisateur_a_permission(user_obj, "remise:derogation")
                     or utilisateur_a_permission(user_obj, "reclamation:reouvrir")
+                    or utilisateur_a_permission(user_obj, "reclamation:annuler")
                 )
                 if user_obj is not None
                 else (role in ROLES_DEROGATION)
             )
+            if rec.statut_global == StatutDossier.CLOTURE_LIVRE:
+                if not autorise_deblocage:
+                    raise WorkflowError(
+                        "Seul un Responsable SAV ou Administrateur peut régulariser un dossier clôturé (RG-24)."
+                    )
+                if not motif_clean:
+                    raise WorkflowError(
+                        "Un motif écrit est obligatoire pour régulariser un dossier déjà clôturé/livré."
+                    )
 
             etat_locks = self._etat_verrou_techniciens_in_tx(conn, rec)
             changes: List[str] = []
@@ -5772,8 +5788,8 @@ class SAVDatabase:
             INSERT INTO sav_rendez_vous (
                 id_reclamation, type_rdv, date_debut, date_fin, id_agent, adresse,
                 statut_rdv, constats_rapides, compte_rendu, compte_rendu_transcription_brute,
-                chemin_audio_cr, signature_client_chemin, canal_saisie
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                chemin_audio_cr, signature_client_chemin, canal_saisie, chauffeur, camion
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 rdv.id_reclamation,
@@ -5789,6 +5805,8 @@ class SAVDatabase:
                 rdv.chemin_audio_cr,
                 rdv.signature_client_chemin,
                 rdv.canal_saisie.value,
+                (rdv.chauffeur or "").strip() or None,
+                (rdv.camion or "").strip() or None,
             ),
         )
         rdv.id_rdv = _last_id(cur)
@@ -5837,19 +5855,25 @@ class SAVDatabase:
                    r.numero_dossier, r.numero_bc_erp, r.statut_global, r.priorite, r.mode_intervention,
                    c.nom_raison_sociale, c.telephone, c.adresse AS adresse_client,
                    a.nom_complet AS nom_agent,
-                   (
-                       SELECT d.chauffeur FROM sav_documents d
-                       WHERE d.id_reclamation = r.id_reclamation
-                         AND d.statut_document != 'ANNULE'
-                         AND d.chauffeur IS NOT NULL AND trim(d.chauffeur) != ''
-                       ORDER BY d.id_document DESC LIMIT 1
+                   COALESCE(
+                       NULLIF(trim(v.chauffeur), ''),
+                       (
+                           SELECT d.chauffeur FROM sav_documents d
+                           WHERE d.id_reclamation = r.id_reclamation
+                             AND d.statut_document != 'ANNULE'
+                             AND d.chauffeur IS NOT NULL AND trim(d.chauffeur) != ''
+                           ORDER BY d.id_document DESC LIMIT 1
+                       )
                    ) AS chauffeur,
-                   (
-                       SELECT d.camion FROM sav_documents d
-                       WHERE d.id_reclamation = r.id_reclamation
-                         AND d.statut_document != 'ANNULE'
-                         AND d.camion IS NOT NULL AND trim(d.camion) != ''
-                       ORDER BY d.id_document DESC LIMIT 1
+                   COALESCE(
+                       NULLIF(trim(v.camion), ''),
+                       (
+                           SELECT d.camion FROM sav_documents d
+                           WHERE d.id_reclamation = r.id_reclamation
+                             AND d.statut_document != 'ANNULE'
+                             AND d.camion IS NOT NULL AND trim(d.camion) != ''
+                           ORDER BY d.id_document DESC LIMIT 1
+                       )
                    ) AS camion
             FROM sav_rendez_vous v
             JOIN sav_reclamations r ON r.id_reclamation = v.id_reclamation

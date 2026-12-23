@@ -2909,6 +2909,314 @@ def test_polysoft_dialog_fallback_et_reparation_schema(tmp_path: Path) -> None:
     assert repair_erp_config_if_legacy(broken_cfg, ex_missing) is False
 
 
+def test_regularisation_transport_bl_apres_livraison_cloture_livre(sav_db_path: Path) -> None:
+    """Vérifie que Responsable/Admin peut corriger chauffeur/camion sur BL-SAV- après CLOTURE_LIVRE (avec motif, sans réouverture)."""
+    from PySide6.QtWidgets import QApplication
+
+    from models import SAVClient, SAVDocument, SAVReclamation, SAVReclamationLigne, SAVUtilisateur, TypeDocument
+    from sav_database import WorkflowError
+    from ui.wizard_transition import WizardTransitionStatut
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    db = SAVDatabase(sav_db_path)
+    resp = db.creer_utilisateur(
+        SAVUtilisateur(login="resp.bl", nom_complet="Resp BL", role=RoleUtilisateur.RESPONSABLE_SAV),
+        "RespPass!1",
+    )
+    acc = db.creer_utilisateur(
+        SAVUtilisateur(login="acc.bl", nom_complet="Accueil BL", role=RoleUtilisateur.ACCUEIL),
+        "AccPass!1",
+    )
+    rec = db.creer_reclamation(
+        SAVReclamation(
+            numero_dossier="",
+            source_origine=SourceOrigine.CLIENT_ERP,
+            mode_intervention=ModeIntervention.RETOUR_USINE,
+            client=SAVClient(code_client_erp="CLI-BL", nom_raison_sociale="Client BL", telephone="22000111"),
+            lignes=[
+                SAVReclamationLigne(
+                    type_ligne=TypeLigne.ARTICLE_ERP,
+                    code_article_erp="ART-BL",
+                    designation="Canapé BL",
+                    type_garantie_calcule=TypeGarantie.SOUS_GARANTIE,
+                    type_garantie_retenu=TypeGarantie.SOUS_GARANTIE,
+                )
+            ],
+        ),
+        utilisateur="acc.bl",
+    )
+    assert rec.id_reclamation is not None
+    for nxt in (StatutDossier.BON_RETOUR_EMIS, StatutDossier.RECU_USINE, StatutDossier.CLOTURE_LIVRE):
+        assert rec.id_reclamation is not None
+        rec = db.changer_statut(rec.id_reclamation, nxt, "resp.bl", RoleUtilisateur.RESPONSABLE_SAV, rec.row_version)
+    assert rec.id_reclamation is not None
+    doc_bl = db.creer_document(
+        SAVDocument(
+            id_reclamation=rec.id_reclamation,
+            type_document=TypeDocument.BL_REPARATION,
+            numero_document="",
+            chauffeur="Ancien Chauffeur",
+            camion="111 TU 1111",
+        ),
+        utilisateur="resp.bl",
+    )
+    assert doc_bl.id_document is not None
+
+    # Accueil bloqué après CLOTURE_LIVRE
+    with pytest.raises(WorkflowError, match="Responsable SAV"):
+        db.regulariser_dossier(
+            rec.id_reclamation,
+            "acc.bl",
+            RoleUtilisateur.ACCUEIL,
+            rec.row_version,
+            motif="Tentative accueil",
+            doc_transport_maj={"id_document": doc_bl.id_document, "chauffeur": "Nouveau", "camion": "222 TU 2222"},
+        )
+
+    # Responsable SAV sans motif -> bloqué
+    with pytest.raises(WorkflowError, match="motif écrit"):
+        db.regulariser_dossier(
+            rec.id_reclamation,
+            "resp.bl",
+            RoleUtilisateur.RESPONSABLE_SAV,
+            rec.row_version,
+            doc_transport_maj={"id_document": doc_bl.id_document, "chauffeur": "Nouveau", "camion": "222 TU 2222"},
+        )
+
+    # Responsable SAV avec motif -> corrigé sans incrémenter nb_reouvertures
+    rec_maj = db.regulariser_dossier(
+        rec.id_reclamation,
+        "resp.bl",
+        RoleUtilisateur.RESPONSABLE_SAV,
+        rec.row_version,
+        motif="Correction chauffeur/camion à la livraison",
+        doc_transport_maj={"id_document": doc_bl.id_document, "chauffeur": "Sami Chauffeur", "camion": "222 TU 2222"},
+    )
+    assert rec_maj.nb_reouvertures == 0
+    bl_maj = db.get_document_actif(rec.id_reclamation, TypeDocument.BL_REPARATION)
+    assert bl_maj is not None and bl_maj.chauffeur == "Sami Chauffeur" and bl_maj.camion == "222 TU 2222"
+
+    # Bouton UI actif pour Responsable SAV mais désactivé pour Accueil
+    wiz_resp = WizardTransitionStatut(db, rec_maj, resp.login, resp.role, user=resp)
+    wiz_acc = WizardTransitionStatut(db, rec_maj, acc.login, acc.role, user=acc)
+    assert wiz_resp.btn_regulariser.isEnabled() is True
+    assert wiz_acc.btn_regulariser.isEnabled() is False
+
+
+def test_saisie_chauffeur_camion_planification_livraison_et_prefill_bl(sav_db_path: Path) -> None:
+    """Vérifie la saisie chauffeur/camion à RDV_LIVRAISON_PLANIFIE, le Planning et le pré-remplissage BL-SAV-."""
+    from datetime import datetime as _dt, timedelta as _td
+    from PySide6.QtWidgets import QApplication
+
+    from mobile_api import _serialize_reclamation_detail
+    from models import SAVAgent, SAVClient, SAVReclamation, SAVReclamationLigne, SAVRendezVous, SAVUtilisateur, TypeRdv
+    from ui.wizard_transition import WizardTransitionStatut
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    db = SAVDatabase(sav_db_path)
+    resp = db.creer_utilisateur(
+        SAVUtilisateur(login="resp.liv", nom_complet="Resp Liv", role=RoleUtilisateur.RESPONSABLE_SAV),
+        "RespPass!1",
+    )
+    ag = db.creer_agent(SAVAgent(nom_complet="Kamel Dom", profil_technicien="DOMICILE"))
+    assert ag.id_agent is not None
+    rec = db.creer_reclamation(
+        SAVReclamation(
+            numero_dossier="",
+            source_origine=SourceOrigine.CLIENT_ERP,
+            mode_intervention=ModeIntervention.RETOUR_USINE,
+            client=SAVClient(code_client_erp="CLI-LIV", nom_raison_sociale="Client Livraison", telephone="22334455"),
+            lignes=[
+                SAVReclamationLigne(
+                    type_ligne=TypeLigne.ARTICLE_ERP,
+                    code_article_erp="ART-LIV",
+                    designation="Fauteuil Liv",
+                    type_garantie_calcule=TypeGarantie.SOUS_GARANTIE,
+                    type_garantie_retenu=TypeGarantie.SOUS_GARANTIE,
+                )
+            ],
+        ),
+        utilisateur="resp.liv",
+    )
+    assert rec.id_reclamation is not None
+    for nxt in (StatutDossier.BON_RETOUR_EMIS, StatutDossier.RECU_USINE, StatutDossier.REPARE):
+        assert rec.id_reclamation is not None
+        rec = db.changer_statut(rec.id_reclamation, nxt, "resp.liv", RoleUtilisateur.RESPONSABLE_SAV, rec.row_version)
+
+    assert rec.id_reclamation is not None
+    db.planifier_rdv(
+        SAVRendezVous(
+            id_reclamation=rec.id_reclamation,
+            type_rdv=TypeRdv.LIVRAISON,
+            date_debut=_dt.now() + _td(hours=2),
+            date_fin=_dt.now() + _td(hours=4),
+            id_agent=ag.id_agent,
+            chauffeur="Hedi Chauffeur",
+            camion="200 TU 9090",
+        ),
+        auto_decaler_conflit=True,
+    )
+    rec = db.changer_statut(
+        rec.id_reclamation, StatutDossier.RDV_LIVRAISON_PLANIFIE, "resp.liv", RoleUtilisateur.RESPONSABLE_SAV, rec.row_version
+    )
+
+    plan_rows = db.lister_planning_rdv(type_rdv=TypeRdv.LIVRAISON, camion="200 TU 9090")
+    assert len(plan_rows) == 1
+    assert plan_rows[0]["chauffeur"] == "Hedi Chauffeur"
+    assert plan_rows[0]["camion"] == "200 TU 9090"
+
+    detail = _serialize_reclamation_detail(rec)
+    assert detail["chauffeur_prevu"] == "Hedi Chauffeur"
+    assert detail["camion_prevu"] == "200 TU 9090"
+
+    wiz = WizardTransitionStatut(db, rec, resp.login, resp.role, user=resp)
+    idx_cl = wiz.cmb_cible.findData(StatutDossier.CLOTURE_LIVRE)
+    assert idx_cl >= 0
+    wiz.cmb_cible.setCurrentIndex(idx_cl)
+    assert wiz.txt_bl_chauffeur.currentText() == "Hedi Chauffeur"
+    assert wiz.txt_bl_camion.currentText() == "200 TU 9090"
+
+
+def test_cloture_rapide_bouton_saisie_chauffeur_et_camion(sav_db_path: Path, monkeypatch) -> None:
+    """Vérifie que le bouton 'Clôturer & BL-SAV-' permet de saisir/modifier chauffeur et camion avant émission du BL-SAV-."""
+    from datetime import datetime as _dt, timedelta as _td
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from models import SAVClient, SAVReclamation, SAVReclamationLigne, SAVRendezVous, SAVUtilisateur, TypeDocument, TypeRdv
+    from ui.wizard_transition import WizardTransitionStatut
+
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    db = SAVDatabase(sav_db_path)
+    resp = db.creer_utilisateur(
+        SAVUtilisateur(login="resp.fast", nom_complet="Resp Fast", role=RoleUtilisateur.RESPONSABLE_SAV),
+        "RespPass!1",
+    )
+    rec = db.creer_reclamation(
+        SAVReclamation(
+            numero_dossier="",
+            source_origine=SourceOrigine.CLIENT_ERP,
+            mode_intervention=ModeIntervention.RETOUR_USINE,
+            client=SAVClient(code_client_erp="CLI-FAST", nom_raison_sociale="Client Rapide", telephone="22334466"),
+            lignes=[
+                SAVReclamationLigne(
+                    type_ligne=TypeLigne.ARTICLE_ERP,
+                    code_article_erp="ART-FAST",
+                    designation="Table Rapide",
+                    type_garantie_calcule=TypeGarantie.SOUS_GARANTIE,
+                    type_garantie_retenu=TypeGarantie.SOUS_GARANTIE,
+                )
+            ],
+        ),
+        utilisateur="resp.fast",
+    )
+    assert rec.id_reclamation is not None
+    db.planifier_rdv(
+        SAVRendezVous(
+            id_reclamation=rec.id_reclamation,
+            type_rdv=TypeRdv.LIVRAISON,
+            date_debut=_dt.now() + _td(hours=2),
+            date_fin=_dt.now() + _td(hours=4),
+            chauffeur="Hedi Chauffeur",
+            camion="200 TU 9090",
+        ),
+        auto_decaler_conflit=True,
+    )
+    rec = db.get_reclamation(rec.id_reclamation)
+    assert rec is not None
+
+    wiz = WizardTransitionStatut(db, rec, resp.login, resp.role, user=resp)
+
+    orig_build = wiz._creer_dialogue_cloture_rapide
+
+    def _patched_build(*, ok_rem: bool, msg_rem: str):
+        dlg = orig_build(ok_rem=ok_rem, msg_rem=msg_rem)
+        assert dlg.cmb_chauffeur.currentText() == "Hedi Chauffeur"
+        assert dlg.cmb_camion.currentText() == "200 TU 9090"
+        dlg.cmb_chauffeur.setCurrentText("Salah Chauffeur")
+        dlg.cmb_camion.setCurrentText("210 TU 5555")
+        monkeypatch.setattr(dlg, "exec", lambda: QDialog.DialogCode.Accepted)
+        return dlg
+
+    monkeypatch.setattr(wiz, "_creer_dialogue_cloture_rapide", _patched_build)
+    monkeypatch.setattr(wiz, "accept", lambda: None)
+
+    wiz._executer_cloture_rapide()
+
+    rec_fin = wiz.reclamation_maj
+    assert rec_fin is not None
+    assert rec_fin.statut_global == StatutDossier.CLOTURE_LIVRE
+    bl_docs = [d for d in rec_fin.documents if d.type_document == TypeDocument.BL_REPARATION]
+    assert len(bl_docs) == 1
+    assert bl_docs[0].chauffeur == "Salah Chauffeur"
+    assert bl_docs[0].camion == "210 TU 5555"
+
+
+def test_pdf_transport_long_matricule_sans_debordement(tmp_path: Path) -> None:
+    """Vérifie que l'affichage d'un chauffeur et matricule camion longs (ex. '8572 TU 170 (IVECO)') génère un PDF valide sans débordement."""
+    from datetime import datetime as _dt, timedelta as _td
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    from reportlab.lib.units import mm as _mm
+
+    from docs_generator import _wrap_paragraphs, generer_bl_reparation_pdf, generer_bon_retour_pdf
+    from models import SAVClient, SAVDocument, SAVReclamation, SAVReclamationLigne, TypeDocument
+
+    rec = SAVReclamation(
+        numero_dossier="SAV-2026-9999",
+        source_origine=SourceOrigine.CLIENT_ERP,
+        mode_intervention=ModeIntervention.RETOUR_USINE,
+        numero_bc_erp="24001948",
+        magasin_bc_erp="ZAHRA",
+        client=SAVClient(code_client_erp="CLI-PDF", nom_raison_sociale="Client PDF Transport", telephone="22334477"),
+        lignes=[
+            SAVReclamationLigne(
+                type_ligne=TypeLigne.ARTICLE_ERP,
+                code_article_erp="ART-PDF",
+                designation="Salon d'angle",
+                type_garantie_calcule=TypeGarantie.SOUS_GARANTIE,
+                type_garantie_retenu=TypeGarantie.SOUS_GARANTIE,
+            )
+        ],
+    )
+    chauffeur = "Kamel Ben Belguith"
+    camion = "8572 TU 170 (IVECO DAILY GRAND VOLUME)"
+    col_inner_w = ((180 - 4) / 2 - 8) * _mm
+    for line in _wrap_paragraphs(f"Chauffeur : {chauffeur}", "Helvetica-Bold", 8.2, col_inner_w) + _wrap_paragraphs(
+        f"Camion : {camion}", "Helvetica-Bold", 8.2, col_inner_w
+    ):
+        assert stringWidth(line, "Helvetica-Bold", 8.2) <= col_inner_w + 0.5
+
+    doc_br = SAVDocument(
+        id_reclamation=1,
+        type_document=TypeDocument.BON_RETOUR,
+        numero_document="BR-2026-9999",
+        chauffeur=chauffeur,
+        camion=camion,
+        date_retour_previsionnelle=_dt.now() + _td(days=5),
+    )
+    out_br = tmp_path / "br_long.pdf"
+    generer_bon_retour_pdf(rec, doc_br, out_br)
+    assert out_br.is_file() and out_br.stat().st_size > 1000
+
+    doc_bl = SAVDocument(
+        id_reclamation=1,
+        type_document=TypeDocument.BL_REPARATION,
+        numero_document="BL-SAV-2026-9999",
+        chauffeur=chauffeur,
+        camion=camion,
+    )
+    out_bl = tmp_path / "bl_long.pdf"
+    generer_bl_reparation_pdf(rec, doc_bl, out_bl)
+    assert out_bl.is_file() and out_bl.stat().st_size > 1000
+
+
+
+
 
 
 

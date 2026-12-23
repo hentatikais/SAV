@@ -323,9 +323,9 @@ def generer_document_pdf(
     # -------------------------------------------------------------------------
     gap = 4 * mm
     col_w = (content_w - gap) / 2
+    card_inner_w = col_w - 8 * mm
     adr_txt = reclamation.adresse_intervention or reclamation.client.adresse or "-"
-    adr_lines = _wrap_paragraphs(f"Adresse : {adr_txt}", "Helvetica", 8.5, col_w - 8 * mm)
-    card_h = max(30 * mm, (18 + len(adr_lines) * 4.2) * mm)
+    adr_lines = _wrap_paragraphs(f"Adresse : {adr_txt}", "Helvetica", 8.5, card_inner_w)
 
     # Carte gauche : Client (Code TVA si présent, sinon N° CIN — conformité loi tunisienne)
     mf_val = (reclamation.client.matricule_fiscal or "").strip()
@@ -336,7 +336,42 @@ def generer_document_pdf(
         ident_fisc_str = f"N° CIN : {cin_val}"
     else:
         ident_fisc_str = "N° CIN / MF : Non renseigné"
-    card_h = max(34 * mm, (22 + len(adr_lines) * 4.2) * mm)
+
+    # Pré-calcul du wrapping carte droite (évite tout débordement de chauffeur / matricule camion)
+    bc_lines = _wrap_paragraphs(
+        f"N° BC Polysoft : {reclamation.numero_bc_erp or 'Hors ERP'}  |  Dépôt : {reclamation.magasin_bc_erp or 'Principal'}",
+        "Helvetica",
+        8.2,
+        card_inner_w,
+    )
+    circ_lines = _wrap_paragraphs(
+        f"Circuit : {reclamation.mode_intervention.value.replace('_', ' ')}  |  Priorité : {reclamation.priorite.value}",
+        "Helvetica",
+        8.2,
+        card_inner_w,
+    )
+    chauf_lines: List[str] = []
+    cam_lines: List[str] = []
+    if document.type_document in (TypeDocument.BON_RETOUR, TypeDocument.BL_REPARATION, TypeDocument.BON_ENLEVEMENT):
+        chauf_lines = _wrap_paragraphs(
+            f"Chauffeur : {document.chauffeur or '................'}",
+            "Helvetica-Bold",
+            8.2,
+            card_inner_w,
+        )
+        cam_lines = _wrap_paragraphs(
+            f"Camion : {document.camion or '................'}",
+            "Helvetica-Bold",
+            8.2,
+            card_inner_w,
+        )
+    has_banner = (document.type_document == TypeDocument.BON_ENLEVEMENT) or bool(document.date_retour_previsionnelle)
+    footer_h = 10.5 * mm if has_banner else (7.0 * mm if document.date_validite else 3.0 * mm)
+    n_right_lines = len(bc_lines) + len(circ_lines) + len(chauf_lines) + len(cam_lines)
+    right_line_h = 4.0 * mm
+    left_h = (22 + len(adr_lines[:3]) * 4.2) * mm
+    right_h = 10.6 * mm + max(0, n_right_lines - 1) * right_line_h + 2.2 * mm + footer_h
+    card_h = max(34 * mm, left_h, right_h)
 
     c.setFillColor(colors.HexColor("#F8FAFC"))
     c.setStrokeColor(colors.HexColor("#CBD5E1"))
@@ -367,18 +402,22 @@ def generer_document_pdf(
     c.setFont("Helvetica-Bold", 9.5)
     c.drawString(rx + 4 * mm, y - 5.5 * mm, "RÉFÉRENCES DOSSIER & TRANSPORT")
     c.setFillColor(colors.black)
-    c.setFont("Helvetica", 8.3)
-    c.drawString(rx + 4 * mm, y - 10.6 * mm, f"N° BC Polysoft : {reclamation.numero_bc_erp or 'Hors ERP'}  |  Dépôt : {reclamation.magasin_bc_erp or 'Principal'}")
-    c.drawString(
-        rx + 4 * mm,
-        y - 15.0 * mm,
-        f"Circuit : {reclamation.mode_intervention.value.replace('_', ' ')}  |  Priorité : {reclamation.priorite.value}",
-    )
-    if document.type_document in (TypeDocument.BON_RETOUR, TypeDocument.BL_REPARATION, TypeDocument.BON_ENLEVEMENT):
-        chauf = _shape_text(document.chauffeur or "................")
-        cam = _shape_text(document.camion or "................")
-        c.setFont("Helvetica-Bold", 8.3)
-        c.drawString(rx + 4 * mm, y - 19.6 * mm, f"Chauffeur : {chauf}   |   Camion : {cam}")
+    ry = y - 10.6 * mm
+    c.setFont("Helvetica", 8.2)
+    for ln in bc_lines:
+        c.drawString(rx + 4 * mm, ry, ln)
+        ry -= right_line_h
+    for ln in circ_lines:
+        c.drawString(rx + 4 * mm, ry, ln)
+        ry -= right_line_h
+    if chauf_lines or cam_lines:
+        c.setFont("Helvetica-Bold", 8.2)
+        for ln in chauf_lines:
+            c.drawString(rx + 4 * mm, ry, ln)
+            ry -= right_line_h
+        for ln in cam_lines:
+            c.drawString(rx + 4 * mm, ry, ln)
+            ry -= right_line_h
 
     if document.type_document == TypeDocument.BON_ENLEVEMENT:
         date_enlev_str = _date_enlevement_planifiee_str(reclamation)
